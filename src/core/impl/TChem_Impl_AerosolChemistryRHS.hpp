@@ -109,7 +109,7 @@ struct AerosolChemistryRHS {
             Kokkos::abort("Calling AerosolChemistryRHS::operator() with unsliced views");
         }
 
-        TChem::Impl::Aerosol_RHS<real_type, device_type>::team_invoke(
+        TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>::team_invoke(
             member, temperature_at_i, pressure_at_i, num_concentration_at_i, 
             x, const_tracers_at_i, f_out, work_at_i, kmcd, amcd, n_particles_track_at_i);
         member.team_barrier(); 

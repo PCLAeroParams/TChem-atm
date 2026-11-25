@@ -200,7 +200,7 @@ int main(int argc, char *argv[]) {
 
     if (do_rhs){
       per_team_extent
-         = TChem::Impl::Aerosol_RHS<real_type, device_type>::getWorkSpaceSize(kmcd, amcd);
+         = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>::getWorkSpaceSize(kmcd, amcd);
     }
     const ordinal_type per_team_scratch =
     TChem::Scratch<real_type_1d_view_type>::shmem_size(per_team_extent);
@@ -281,10 +281,10 @@ int main(int argc, char *argv[]) {
         /// problem workspace
         /// problem setup
         const ordinal_type problem_workspace_size
-         = TChem::Impl::Aerosol_RHS<real_type, device_type>::getWorkSpaceSize(kmcd, amcd);
+         = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>::getWorkSpaceSize(kmcd, amcd);
         auto pw = real_type_1d_view_type(wptr, problem_workspace_size);
         wptr +=problem_workspace_size;
-        TChem::Impl::Aerosol_RHS<real_type, device_type>
+        TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>
         ::team_invoke(member, temperature, pressure,
                       number_conc_at_i, vals,
                       constYs,  rhs_at_i, pw, kmcd, amcd, amcd.nParticles);

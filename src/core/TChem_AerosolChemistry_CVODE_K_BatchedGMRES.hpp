@@ -88,7 +88,7 @@ struct BGMRTeamFunctor {
     // pointer to the start of the workspace
     auto wptr = work.data();
     // get the size of the rhs workspace
-    const ordinal_type rhs_ws = TChem::Impl::Aerosol_RHS<real_type, device_type>::getWorkSpaceSize(f.kmcd, f.amcd);
+    const ordinal_type rhs_ws = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>::getWorkSpaceSize(f.kmcd, f.amcd);
     // assign real_type_1d_view_type for the rhs workspace
     auto pw = real_type_1d_view_type(wptr, rhs_ws);  
     // advance work pointer to next region of scratch memory and assign y_shift to this chunk
@@ -225,7 +225,7 @@ struct SUNLinearSolverContent_BatchedGMRES
 
         // ---- RHS scratch memory -----        
         ordinal_type rhs_scratch_size = 
-        TChem::Impl::Aerosol_RHS<real_type, device_type>::getWorkSpaceSize(rhs_object.kmcd, 
+        TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>::getWorkSpaceSize(rhs_object.kmcd, 
             rhs_object.amcd) + 2*system_size;
     
         // ---- Preconditioner scratch memory ----

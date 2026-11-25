@@ -8,7 +8,7 @@ namespace TChem{
 
 SUNLinearSolver SUNLinSol_BatchedGMRES(N_Vector y, int pretype, 
   ordinal_type gmres_max_iter, ordinal_type system_size,  ordinal_type n_systems,
-  Impl::AerosolChemistryRHS<SUNLinearSolverContent_BatchedGMRES::problem_type> rhs_object,
+  Impl::MultiphaseRHSFunctor<SUNLinearSolverContent_BatchedGMRES::problem_type> rhs_object,
   SUNLinearSolverContent_BatchedGMRES::policy_type policy, SUNContext sunctx)
 {
   /* check that the supplied N_Vector supports all requisite operations */

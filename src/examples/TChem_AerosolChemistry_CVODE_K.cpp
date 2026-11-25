@@ -25,7 +25,7 @@ Sandia National Laboratories, New Mexico/Livermore, NM/CA, USA
 #include <sundials/sundials_context.h>
 #include <sundials/sundials_logger.h>
 
-#include "TChem_Impl_AerosolChemistryRHS.hpp" // AerosolChemistryRHS
+#include "TChem_Impl_MultiphaseRHSFunctor.hpp"
 #include "TChem_AerosolChemistry_CVODE_K_BatchedGMRES.hpp" // SUNLinearSolverContent_BatchedGMRES
 
 
@@ -466,8 +466,8 @@ int main(int argc, char *argv[]) {
     else if (solver_type == 2){
       auto n_particles_track = udata.n_particles_track; // empty (track all particles)
 
-      // Create a AerosolChemistryRHS object for the batch of teams
-      using AerosolRHS = TChem::Impl::AerosolChemistryRHS<problem_type>;
+      // Create a MultiphaseRHSFunctor object for the batch of teams
+      using AerosolRHS = TChem::Impl::MultiphaseRHSFunctor<problem_type>;
       AerosolRHS rhs_object(num_concentration, const_tracers, 
         temperature, pressure, kmcd, amcd, n_particles_track);
 

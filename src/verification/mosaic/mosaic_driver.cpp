@@ -149,6 +149,8 @@ void MESA_estimate_eleliquid(Ensemble *ensemble);
 
 void degas_solid_nh4cl(Ensemble *ensemble);
 
+void aerosolmtc(Ensemble *ensemble);
+
 void MESA(Ensemble *ensemble);
 
 void MESA_PTC(Ensemble *ensemble);
@@ -158,6 +160,32 @@ void calc_dry_n_wet_aerosol_props(Ensemble *ensemble);
 void MESA_convergence_criterion(Ensemble *ensemble);
 
 void MESA_flux_salt(Ensemble *ensemble);
+
+void aerosol_phase_state(Ensemble *ensemble);
+
+void calculate_kelvin(Ensemble *ensemble);
+
+void ASTEM_non_volatiles(Ensemble *ensemble);
+
+void cubic(Ensemble *ensemble);
+
+void ASTEM_flux_dry_case1(Ensemble *ensemble);
+
+void ASTEM_flux_dry_case2(Ensemble *ensemble);
+
+void ASTEM_flux_dry_case3a(Ensemble *ensemble);
+
+void ASTEM_flux_dry_case3b(Ensemble *ensemble);
+
+void ASTEM_flux_dry_case4(Ensemble *ensemble);
+
+void ASTEM_flux_dry_case4a(Ensemble *ensemble);
+
+void ASTEM_flux_dry_case4b(Ensemble *ensemble);
+
+void ASTEM_flux_dry_case4ab(Ensemble *ensemble);
+
+void ASTEM_flux_dry(Ensemble *ensemble);
 
 int main(int argc, char **argv) {
   if (argc == 1) {
@@ -294,6 +322,8 @@ int main(int argc, char **argv) {
       MESA_estimate_eleliquid(ensemble);
     } else if (func_name == "degas_solid_nh4cl") {
       degas_solid_nh4cl(ensemble);
+    } else if (func_name == "aerosol_mtc") {
+      aerosolmtc(ensemble);
     } else if (func_name == "MESA") {
       MESA(ensemble);
     } else if (func_name == "MESA_PTC") {
@@ -304,6 +334,34 @@ int main(int argc, char **argv) {
       MESA_convergence_criterion(ensemble);
     } else if (func_name == "MESA_flux_salt") {
       MESA_flux_salt(ensemble);
+    } else if (func_name == "aerosol_phase_state") {
+      aerosol_phase_state(ensemble);
+    } else if (func_name == "calculate_kelvin") {
+      calculate_kelvin(ensemble);
+    } else if (func_name == "ASTEM_non_volatiles") {
+      ASTEM_non_volatiles(ensemble);
+    } else if (func_name == "aerosolmtc") {
+      aerosolmtc(ensemble);
+    } else if (func_name == "cubic") {
+      cubic(ensemble);
+    } else if (func_name == "ASTEM_flux_dry_case1") {
+      ASTEM_flux_dry_case1(ensemble);
+    } else if (func_name == "ASTEM_flux_dry_case2") {
+      ASTEM_flux_dry_case2(ensemble);
+    } else if (func_name == "ASTEM_flux_dry_case3a") {
+      ASTEM_flux_dry_case3a(ensemble);
+    } else if (func_name == "ASTEM_flux_dry_case3b") {
+      ASTEM_flux_dry_case3b(ensemble);
+    } else if (func_name == "ASTEM_flux_dry_case4") {
+      ASTEM_flux_dry_case4(ensemble);
+    } else if (func_name == "ASTEM_flux_dry_case4a") {
+      ASTEM_flux_dry_case4a(ensemble);
+    } else if (func_name == "ASTEM_flux_dry_case4b") {
+      ASTEM_flux_dry_case4b(ensemble);
+    } else if (func_name == "ASTEM_flux_dry_case4ab") {
+      ASTEM_flux_dry_case4ab(ensemble);
+    } else if (func_name == "ASTEM_flux_dry") {
+      ASTEM_flux_dry(ensemble);
     } else {
       std::cerr << "Error: Function name '" << func_name
                 << "' does not have an implemented test!" << std::endl;

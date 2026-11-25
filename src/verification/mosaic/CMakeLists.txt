@@ -59,12 +59,26 @@ add_executable(${DRIVER_NAME}.x
                MESA_dissolve_small_salt.cpp
                MESA_estimate_eleliquid.cpp
                degas_solid_nh4cl.cpp
+               aerosolmtc.cpp
                MESA.cpp
                MESA_PTC.cpp
                calc_dry_n_wet_aerosol_props.cpp
                MESA_convergence_criterion.cpp
                MESA_flux_salt.cpp
- )
+               aerosol_phase_state.cpp
+               calculate_kelvin.cpp
+               ASTEM_non_volatiles.cpp
+               cubic.cpp
+               ASTEM_flux_dry_case1.cpp
+               ASTEM_flux_dry_case2.cpp
+               ASTEM_flux_dry_case3a.cpp
+               ASTEM_flux_dry_case3b.cpp
+               ASTEM_flux_dry_case4.cpp
+               ASTEM_flux_dry_case4a.cpp
+               ASTEM_flux_dry_case4b.cpp
+               ASTEM_flux_dry_case4ab.cpp
+               ASTEM_flux_dry.cpp
+)
 
 
 TARGET_LINK_LIBRARIES(${DRIVER_NAME}.x verification;${TCHEM_ATM_LINK_LIBRARIES})
@@ -128,11 +142,25 @@ SET(TEST_LIST
     MESA_dissolve_small_salt_input_ts_0
     MESA_estimate_eleliquid_input_ts_0
     degas_solid_nh4cl_input_ts_0
+    aerosolmtc_input_ts_0
     MESA_input_ts_0
     MESA_PTC_input_ts_0
     calc_dry_n_wet_aerosol_props_input_ts_0
     MESA_convergence_criterion_input_ts_0
     MESA_flux_salt_input_ts_0
+    aerosol_phase_state_input_ts_0
+    calculate_kelvin_input_ts_0
+    ASTEM_non_volatiles_input_ts_0
+    cubic_input_ts_0
+    ASTEM_flux_dry_case1_input_ts_0
+    ASTEM_flux_dry_case2_input_ts_0
+    ASTEM_flux_dry_case3a_input_ts_0
+    ASTEM_flux_dry_case3b_input_ts_0
+    ASTEM_flux_dry_case4_input_ts_0
+    ASTEM_flux_dry_case4a_input_ts_0
+    ASTEM_flux_dry_case4b_input_ts_0
+    ASTEM_flux_dry_case4ab_input_ts_0
+    ASTEM_flux_dry_input_ts_0
 )
 
 SET(TEST_BASELINE
@@ -192,11 +220,25 @@ SET(TEST_BASELINE
     MESA_dissolve_small_salt_output_ts_0
     MESA_estimate_eleliquid_output_ts_0
     degas_solid_nh4cl_output_ts_0
+    aerosolmtc_output_ts_0
     MESA_output_ts_0
     MESA_PTC_output_ts_0
     calc_dry_n_wet_aerosol_props_output_ts_0
     MESA_convergence_criterion_output_ts_0
     MESA_flux_salt_output_ts_0
+    aerosol_phase_state_output_ts_0
+    calculate_kelvin_output_ts_0
+    ASTEM_non_volatiles_output_ts_0
+    cubic_output_ts_0
+    ASTEM_flux_dry_case1_output_ts_0
+    ASTEM_flux_dry_case2_output_ts_0
+    ASTEM_flux_dry_case3a_output_ts_0
+    ASTEM_flux_dry_case3b_output_ts_0
+    ASTEM_flux_dry_case4_output_ts_0
+    ASTEM_flux_dry_case4a_output_ts_0
+    ASTEM_flux_dry_case4b_output_ts_0
+    ASTEM_flux_dry_case4ab_output_ts_0
+    ASTEM_flux_dry_output_ts_0
 )
 
 SET(DEFAULT_TOL 1e-8)
@@ -257,11 +299,25 @@ set(ERROR_THRESHOLDS
     ${DEFAULT_TOL} # MESA_dissolve_small_salt_output_ts_0
     ${DEFAULT_TOL} # MESA_estimate_eleliquid_output_ts_0
     ${DEFAULT_TOL} # degas_solid_nh4cl_output_ts_0
+    ${DEFAULT_TOL} # aerosolmtc_output_ts_0
     ${DEFAULT_TOL} # MESA_output_ts_0
     ${DEFAULT_TOL} # MESA_PTC_output_ts_0
     ${DEFAULT_TOL} # calc_dry_n_wet_aerosol_props_output_ts_0
     ${DEFAULT_TOL} # MESA_convergence_criterion_output_ts_0
     ${DEFAULT_TOL} # MESA_flux_salt_output_ts_0
+    ${DEFAULT_TOL} # aerosol_phase_state_output_ts_0
+    ${DEFAULT_TOL} # calculate_kelvin_output_ts_0
+    ${DEFAULT_TOL} # ASTEM_non_volatiles_output_ts_0
+    ${DEFAULT_TOL} # cubic_output_ts_0
+    ${DEFAULT_TOL} # ASTEM_flux_dry_case1_output_ts_0
+    ${DEFAULT_TOL} # ASTEM_flux_dry_case2_output_ts_0
+    ${DEFAULT_TOL} # ASTEM_flux_dry_case3a_output_ts_0
+    ${DEFAULT_TOL} # ASTEM_flux_dry_case3b_output_ts_0
+    ${DEFAULT_TOL} # ASTEM_flux_dry_case4_output_ts_0
+    ${DEFAULT_TOL} # ASTEM_flux_dry_case4a_output_ts_0
+    ${DEFAULT_TOL} # ASTEM_flux_dry_case4b_output_ts_0
+    ${DEFAULT_TOL} # ASTEM_flux_dry_case4ab_output_ts_0
+    ${DEFAULT_TOL} # ASTEM_flux_dry_output_ts_0
 )
 
 foreach(input tol baseline IN ZIP_LISTS TEST_LIST ERROR_THRESHOLDS TEST_BASELINE)

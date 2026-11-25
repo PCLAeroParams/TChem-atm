@@ -7,7 +7,7 @@ not work with other SUNDIALS solvers.
 #include <KokkosBatched_GMRES.hpp>
 #include "TChem.hpp"
 #include "TChem_Impl_Jacvec_FD.hpp"
-#include "TChem_Impl_AerosolChemistryRHS.hpp"
+#include "TChem_Impl_MultiphaseRHSFunctor.hpp"
 #include <sundials/sundials_types.h> // sunrealtype?
 #include <nvector/nvector_kokkos.hpp>
 #include <sundials/sundials_core.hpp>
@@ -28,7 +28,7 @@ using Scalar3DView     = Tines::value_type_3d_view<sunrealtype, device_type>;
 using IntView1D        = Tines::value_type_1d_view<ordinal_type, device_type>;
 using KrylovHandleType = KokkosBatched::KrylovHandle<Norm2DView, IntView1D, Scalar3DView>;
 
-template <typename RHSType, typename PreconType>
+template <typename RHSFunctorType, typename PreconType>
 struct BGMRTeamFunctor { 
 
   // typedefs
@@ -36,7 +36,7 @@ struct BGMRTeamFunctor {
   using real_type_2d_view_type = Tines::value_type_2d_view<real_type, device_type>;
 
   // members 
-  RHSType f;                          // System-level RHS function
+  RHSFunctorType f;                          // System-level RHS functor
   PreconType precon;                  // Preconditioner (Identity or Schur)
   real_type_2d_view_type y0;          // system linearization point (nBatch, m)
   real_type_2d_view_type delta;       // [GENERATED IN SCALED SPACE (initially 0), RETURNED UNSCALED] the unknown, solution to the linear system formed by (I-gamma*J)delta = b (input 0, output solution)
@@ -50,7 +50,7 @@ struct BGMRTeamFunctor {
   int diag_system;                    // diagnostic: league rank whose apply() calls print a Jv breakdown; -1 = none
 
   // constructor
-  BGMRTeamFunctor(RHSType f_,
+  BGMRTeamFunctor(RHSFunctorType f_,
                 PreconType precon_,
                 real_type_2d_view_type y0_,
                 real_type_2d_view_type delta_,
@@ -88,7 +88,7 @@ struct BGMRTeamFunctor {
     // pointer to the start of the workspace
     auto wptr = work.data();
     // get the size of the rhs workspace
-    const ordinal_type rhs_ws = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>::getWorkSpaceSize(f.kmcd, f.amcd);
+    const ordinal_type rhs_ws = RHSFunctorType::rhs_type::getWorkSpaceSize(f.rhs_data);
     // assign real_type_1d_view_type for the rhs workspace
     auto pw = real_type_1d_view_type(wptr, rhs_ws);  
     // advance work pointer to next region of scratch memory and assign y_shift to this chunk
@@ -114,7 +114,7 @@ struct BGMRTeamFunctor {
     auto ewt_i = Kokkos::subview(ewt, member.league_rank(), Kokkos::ALL); // get error weights for the current team/system
 
     // declare operator for Matrix-free operations on the linear system
-    using Operator = Impl::JacvecFDTeam<RHSType, PreconType>;
+    using Operator = Impl::JacvecFDTeam<RHSFunctorType, PreconType>;
     Operator A(f_slice, precon, y0_i, f_y0_i, gamma, ewt_i, y_shift, f_shift, u,
                 i_sys == diag_system, nsolves);
         
@@ -138,6 +138,7 @@ struct BGMRTeamFunctor {
   }
 };
 
+template <typename RHSType>
 struct SUNLinearSolverContent_BatchedGMRES 
 {
     // typedefs
@@ -145,10 +146,11 @@ struct SUNLinearSolverContent_BatchedGMRES
     using real_type_1d_view_type = Tines::value_type_1d_view<real_type, device_type>;
     using problem_type = TChem::Impl::AerosolChemistry_Problem<real_type, device_type>;
     using policy_type = typename UseThisTeamPolicy<exec_space>::type;
+    using rhs_functor_type = Impl::MultiphaseRHSFunctor<RHSType>;
 
     // members
     KrylovHandleType handle;
-    Impl::AerosolChemistryRHS<problem_type> rhs_object;
+    rhs_functor_type rhs_functor;
     ordinal_type numiters = 0;
     ordinal_type maxit = 0;
     ordinal_type system_size;
@@ -179,7 +181,7 @@ struct SUNLinearSolverContent_BatchedGMRES
 
     // constructor
     SUNLinearSolverContent_BatchedGMRES(
-                Impl::AerosolChemistryRHS<problem_type> rhs_object_, 
+                rhs_functor_type rhs_functor_,
                 ordinal_type system_size_, 
                 ordinal_type n_systems_,
                 ordinal_type gmres_max_iter_,
@@ -188,7 +190,7 @@ struct SUNLinearSolverContent_BatchedGMRES
                 policy_type policy_
             ) :
             handle(n_systems_, /*systems_per_team=*/1, gmres_max_iter_, /*monitor_residual=*/true),
-            rhs_object(rhs_object_),
+            rhs_functor(rhs_functor_),
             system_size(system_size_),
             n_systems(n_systems_),
             gmres_max_iter(gmres_max_iter_),
@@ -225,8 +227,7 @@ struct SUNLinearSolverContent_BatchedGMRES
 
         // ---- RHS scratch memory -----        
         ordinal_type rhs_scratch_size = 
-        TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>::getWorkSpaceSize(rhs_object.kmcd, 
-            rhs_object.amcd) + 2*system_size;
+        RHSType::getWorkSpaceSize(rhs_functor.rhs_data) + 2*system_size;
     
         // ---- Preconditioner scratch memory ----
         ordinal_type precon_scratch_size = system_size;
@@ -389,18 +390,18 @@ struct SUNLinearSolverContent_BatchedGMRES
 
         // Branch solve approach on the appropriate preconditioner 
         if (pretype == SUN_PREC_RIGHT){
-            using PreconType = SchurPrecon;
+            using PreconType = SchurPrecon<RHSType>;
             auto udata = static_cast<UserData*>(userdata_ptr);
             PreconType precon_object(fy0_2d, y0_2d, udata->aero_num_conc,
                 udata->const_tracers, udata->temperature, udata->pressure,
-                udata->kmcd, udata->amcd, udata->n_particles_track,
+                rhs_functor.rhs_data, udata->n_particles_track,
                 udata->Jgg, udata->Jgp, udata->Jpg, udata->Jpp, udata->D,
                 udata->S, udata->W, udata->gamma);
 
             // Create GMRES functor
-            BGMRTeamFunctor<Impl::AerosolChemistryRHS<problem_type>, PreconType> functor(
-                rhs_object, precon_object, y0_2d, delta_2d, fy0_2d, b_2d, gamma, ewt_2d, 
-                handle, team_scratch_work_size, nsolves, diag_sys);
+            BGMRTeamFunctor<rhs_functor_type, PreconType> functor(
+                rhs_functor, precon_object, y0_2d, delta_2d, fy0_2d, b_2d, 
+                gamma, ewt_2d, handle, team_scratch_work_size, nsolves, diag_sys);
             
             // GMRES solve in parallel over teams
             Kokkos::parallel_for(policy, functor);
@@ -410,9 +411,9 @@ struct SUNLinearSolverContent_BatchedGMRES
             using PreconType = IdentityPrecon;
             PreconType precon_object; // Identity has empty constructor
             // Create GMRES functor
-            BGMRTeamFunctor<Impl::AerosolChemistryRHS<problem_type>, PreconType> functor(
-                rhs_object, precon_object, y0_2d, delta_2d, fy0_2d, b_2d, gamma, ewt_2d, 
-                handle, team_scratch_work_size, nsolves, diag_sys);
+            BGMRTeamFunctor<rhs_functor_type, PreconType> functor(
+                rhs_functor, precon_object, y0_2d, delta_2d, fy0_2d, b_2d, 
+                gamma, ewt_2d, handle, team_scratch_work_size, nsolves, diag_sys);
             
             // GMRES solve in parallel over teams
             Kokkos::parallel_for(policy, functor);
@@ -483,29 +484,60 @@ struct SUNLinearSolverContent_BatchedGMRES
 
 };
 
+template <typename RHSType>
 SUNLinearSolver SUNLinSol_BatchedGMRES(N_Vector y, int pretype, 
   ordinal_type gmres_max_iter, ordinal_type system_size,  ordinal_type n_systems,
-  Impl::AerosolChemistryRHS<SUNLinearSolverContent_BatchedGMRES::problem_type> rhs_object,
+  Impl::MultiphaseRHSFunctor<SUNLinearSolverContent_BatchedGMRES::problem_type> rhs_object,
   SUNLinearSolverContent_BatchedGMRES::policy_type policy, SUNContext sunctx);
+
+template <typename RHSType>
 SUNErrCode SUNLinSol_BatchedGMRESSetVerbose(SUNLinearSolver S, bool onoff);
+
+template <typename RHSType>
 SUNErrCode SUNLinSol_BatchedGMRESSetStateDump(SUNLinearSolver S, const char* filename,
                                               long solve_index, sunrealtype rtol, sunrealtype atol);
+
+template <typename RHSType>
 SUNLinearSolver_Type SUNLinSolGetType_BGMR(SUNLinearSolver S);
+
+template <typename RHSType>
 SUNLinearSolver_ID SUNLinSolGetID_BGMR(SUNLinearSolver S);
+
+template <typename RHSType>
 SUNErrCode SUNLinSolSetATimes_BGMR(SUNLinearSolver S, void* ATData,
                                     SUNATimesFn ATimes);
+
+template <typename RHSType>
 SUNErrCode SUNLinSolSetScalingVectors_BGMR(SUNLinearSolver S, N_Vector s1,
         N_Vector s2);
+
+template <typename RHSType>
 SUNErrCode SUNLinSolSetZeroGuess_BGMR(SUNLinearSolver S, sunbooleantype onff);
+
+template <typename RHSType>
 SUNErrCode SUNLinSolInitialize_BGMR(SUNLinearSolver S);
+
+template <typename RHSType>
 SUNErrCode SUNLinSolSetPreconditioner_BGMR(SUNLinearSolver S, void* P_data,
                                             SUNPSetupFn Pset, SUNPSolveFn Psol);
+
+template <typename RHSType>
 int SUNLinSolSetup_BGMR(SUNLinearSolver S, SUNMatrix A);
+
+template <typename RHSType>
 int SUNLinSolSolve_BGMR(SUNLinearSolver S, SUNMatrix A,
                          N_Vector x, N_Vector b, sunrealtype delta);
+
+template <typename RHSType>
 int SUNLinSolNumIters_BGMR(SUNLinearSolver S);
+
+template <typename RHSType>
 sunrealtype SUNLinSolResNorm_BGMR(SUNLinearSolver S);
+
+template <typename RHSType>
 sunindextype SUNLinSolLastFlag_BGMR(SUNLinearSolver S);
+
+template <typename RHSType>
 SUNErrCode SUNLinSolFree_BGMR(SUNLinearSolver S);
 
 } // namespace TChem

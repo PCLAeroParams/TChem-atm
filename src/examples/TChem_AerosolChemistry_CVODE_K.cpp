@@ -401,7 +401,8 @@ int main(int argc, char *argv[]) {
 
 
     // Initialize the integrator and set the ODE right-hand side function
-    int retval = CVodeInit(cvode_mem, TChem::AerosolChemistry_CVODE_K::f, T0, y);
+    using simpol_rhs_type = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>;
+    int retval = CVodeInit(cvode_mem, TChem::AerosolChemistry_CVODE_K::f<simpol_rhs_type>, T0, y);
     if (check_flag(retval, "CVodeInit")) { return 1; }
 
 
@@ -459,7 +460,7 @@ int main(int argc, char *argv[]) {
       retval = CVodeSetLinearSolver(cvode_mem, LS->Convert(), nullptr);
       if (check_flag(retval, "CVodeSetLinearSolver")) { return 1; }
       per_team_extent
-         = TChem::Impl::Aerosol_RHS<real_type, device_type>::getWorkSpaceSize(kmcd, amcd);
+         = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>::getWorkSpaceSize(kmcd, amcd);
 
     }
     else if (solver_type == 2){
@@ -487,7 +488,7 @@ int main(int argc, char *argv[]) {
       retval = CVodeSetLinearSolver(cvode_mem, LS->Convert(), nullptr);
       if (check_flag(retval, "CVodeSetLinearSolver")) { return 1; }
 
-      per_team_extent = TChem::Impl::Aerosol_RHS<real_type, device_type>::getWorkSpaceSize(kmcd, amcd);
+      per_team_extent = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>::getWorkSpaceSize(kmcd, amcd);
 
     } else { // catch for solver type not in (0, 1, 2)
       printf("Invalid solver type %d\n", solver_type);

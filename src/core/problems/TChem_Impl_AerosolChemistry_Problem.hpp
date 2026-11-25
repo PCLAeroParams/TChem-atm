@@ -114,7 +114,7 @@ namespace Impl {
     {
 
       const ordinal_type src_workspace_size
-      = Aerosol_RHS<value_type, device_type>::getWorkSpaceSize(kmcd, amcd);
+      = MultiphaseRHS_SIMPOL<value_type, device_type>::getWorkSpaceSize(kmcd, amcd);
       const ordinal_type m = getNumberOfEquations(kmcd,amcd);
       // src term + jacobian
       const ordinal_type workspace_size = (src_workspace_size + 2*m);
@@ -136,7 +136,7 @@ namespace Impl {
                                                 const real_type_1d_view_type& x,
                                                 const real_type_1d_view_type& f) const
     {
-      Impl::Aerosol_RHS<real_type, device_type>
+      Impl::MultiphaseRHS_SIMPOL<real_type, device_type>
         ::team_invoke(member, _temperature, _pressure,
                       _number_conc, x,
                       _const_concentration,  f, _work, _kmcd, _amcd, _amcd.nParticles);

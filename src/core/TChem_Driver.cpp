@@ -26,7 +26,7 @@ Sandia National Laboratories, New Mexico/Livermore, NM/CA, USA
 #include "TChem.hpp"
 #include "TChem_KineticModelNCAR_ConstData.hpp"
 #include "TChem_CommandLineParser.hpp"
-#include "TChem_Impl_AerosolChemistryRHS.hpp" // AerosolChemistryRHS
+#include "TChem_Impl_MultiphaseRHSFunctor.hpp"
 #include "TChem_AerosolChemistry_CVODE_K_BatchedGMRES.hpp" // SUNLinearSolverContent_BatchedGMRES
 
 using real_type = TChem::real_type;
@@ -749,8 +749,8 @@ void TChem::Driver::doTimestep(const double del_t){
     //printf("TChem solver configuration:\n");
     //printf("..Integrator: SUNDIALS CVODE\n");
     //printf("..Linear Solver: Kokkos Kernels Batched GMRES\n");
-    // Create a AerosolChemistryRHS object for the batch of teams
-    using AerosolRHS = TChem::Impl::AerosolChemistryRHS<problem_type_device>;
+    // Create a MultiphaseRHSFunctor object for the batch of teams
+    using AerosolRHS = TChem::Impl::MultiphaseRHSFunctor<problem_type_device>;
     AerosolRHS rhs_object(_number_conc_device, _const_tracers_device,
       _temperature_device, _pressure_device, _kmcd_device, _amcd_device,
       _n_particles_track_device);

@@ -708,8 +708,11 @@ void TChem::Driver::doTimestep(const double del_t){
   // Create CVODE using Backward Differentiation Formula methods
   void* cvode_mem = CVodeCreate(CV_BDF, sunctx);
 
+  // Multiphase RHS type used by the CVODE callbacks (SIMPOL only for now)
+  using simpol_rhs_type = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>;
+
   // Initialize the integrator and set the ODE right-hand side function
-  int retval = CVodeInit(cvode_mem, TChem::AerosolChemistry_CVODE_K::f, T0, y);
+  int retval = CVodeInit(cvode_mem, TChem::AerosolChemistry_CVODE_K::f<simpol_rhs_type>, T0, y);
 
   retval = CVodeSetMaxNumSteps(cvode_mem, _max_num_time_iterations);
   retval = CVodeSetMinStep(cvode_mem, _dtmin);
@@ -780,14 +783,14 @@ void TChem::Driver::doTimestep(const double del_t){
   if (_ls_precon) {
     // only SPGMR uses the batch-level psolve routine, BGMR ignores it and instead 
     // calls the team-level SchurPrecon.team_solve within the BGMR functor. 
-    retval = CVodeSetPreconditioner(cvode_mem, 
-      TChem::AerosolChemistry_CVODE_K::schur_psetup, 
-      TChem::AerosolChemistry_CVODE_K::schur_psolve);
+    retval = CVodeSetPreconditioner(cvode_mem,
+      TChem::AerosolChemistry_CVODE_K::schur_psetup<simpol_rhs_type>,
+      TChem::AerosolChemistry_CVODE_K::schur_psolve<simpol_rhs_type>);
     check_flag(retval, "CVodeSetPreconditioner");
   }
 
   per_team_extent
-       = TChem::Impl::Aerosol_RHS<real_type, device_type>::getWorkSpaceSize(_kmcd_device, _amcd_device);
+       = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>::getWorkSpaceSize(_kmcd_device, _amcd_device);
 
   const ordinal_type per_team_scratch =
     TChem::Scratch<real_type_1d_view_type>::shmem_size(per_team_extent);

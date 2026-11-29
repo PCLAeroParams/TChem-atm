@@ -115,6 +115,7 @@ add_executable(${DRIVER_NAME}.x
                ASTEM_semi_volatiles.cpp
                ASTEM_dtmax_soa.cpp
                ASTEM_secondary_organics.cpp
+               ASTEM.cpp
 )
 
 

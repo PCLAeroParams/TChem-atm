@@ -1166,6 +1166,10 @@
 
       if (static_cast<ordinal_type>(jaerosolstate) == mosaic.all_solid) return;
 
+      // new wet mass and wet volume
+      mass_wet_a = mass_dry_a + water_a * 1.0e-3; // g/cc(air)
+      vol_wet_a  = vol_dry_a  + water_a * 1.0e-3; // cc(aer)/cc(air) or m^3/m^3(air)
+
       calculate_kelvin(vol_wet_a, num_a, aH2O_a, sigma_water, T_K,
                        volume_a, DpmV, sigma_soln, kelvin);
 

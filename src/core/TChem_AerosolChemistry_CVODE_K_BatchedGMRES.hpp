@@ -11,6 +11,7 @@ not work with other SUNDIALS solvers.
 #include <sundials/sundials_types.h> // sunrealtype?
 #include <nvector/nvector_kokkos.hpp>
 #include <sundials/sundials_core.hpp>
+#include <sundials/sundials_linearsolver.h>
 #include <cvode/cvode.h>
 
 #define BGMR_MAXITER_DEFAULT 20
@@ -144,7 +145,6 @@ struct SUNLinearSolverContent_BatchedGMRES
     // typedefs
     using real_type_2d_view_type = Tines::value_type_2d_view<real_type, device_type>;
     using real_type_1d_view_type = Tines::value_type_1d_view<real_type, device_type>;
-    using problem_type = TChem::Impl::AerosolChemistry_Problem<real_type, device_type>;
     using policy_type = typename UseThisTeamPolicy<exec_space>::type;
     using rhs_functor_type = Impl::MultiphaseRHSFunctor<RHSType>;
 
@@ -484,60 +484,220 @@ struct SUNLinearSolverContent_BatchedGMRES
 
 };
 
+// cast S->content to BGMR content templated on RHSType
 template <typename RHSType>
-SUNLinearSolver SUNLinSol_BatchedGMRES(N_Vector y, int pretype, 
-  ordinal_type gmres_max_iter, ordinal_type system_size,  ordinal_type n_systems,
-  Impl::MultiphaseRHSFunctor<SUNLinearSolverContent_BatchedGMRES::problem_type> rhs_object,
-  SUNLinearSolverContent_BatchedGMRES::policy_type policy, SUNContext sunctx);
+SUNLinearSolverContent_BatchedGMRES<RHSType>* bgmr_content(SUNLinearSolver S)
+{
+   return static_cast<SUNLinearSolverContent_BatchedGMRES<RHSType>*>(S->content);
+}
+
 
 template <typename RHSType>
-SUNErrCode SUNLinSol_BatchedGMRESSetVerbose(SUNLinearSolver S, bool onoff);
+SUNErrCode SUNLinSol_BatchedGMRESSetVerbose(SUNLinearSolver S, bool onoff)
+{  
+  if (S == nullptr || S->content == nullptr) { return SUN_ERR_ARG_CORRUPT; }
+  bgmr_content<RHSType>(S)->verbose = onoff;
+  return SUN_SUCCESS;
+}
 
 template <typename RHSType>
 SUNErrCode SUNLinSol_BatchedGMRESSetStateDump(SUNLinearSolver S, const char* filename,
-                                              long solve_index, sunrealtype rtol, sunrealtype atol);
+                                              long solve_index, sunrealtype rtol, sunrealtype atol)
+{
+  if (S == nullptr || S->content == nullptr) { return SUN_ERR_ARG_CORRUPT; }
+  auto* c = bgmr_content<RHSType>(S);
+  c->dump_file  = (filename == nullptr) ? "" : filename;
+  c->dump_solve = solve_index;
+  c->dump_rtol  = rtol;
+  c->dump_atol  = atol;
+  c->dumped     = false;
+  return SUN_SUCCESS;
+}
 
-template <typename RHSType>
-SUNLinearSolver_Type SUNLinSolGetType_BGMR(SUNLinearSolver S);
+inline SUNLinearSolver_Type SUNLinSolGetType_BGMR([[maybe_unused]] SUNLinearSolver S)
+{
+  return (SUNLINEARSOLVER_ITERATIVE);
+}
 
-template <typename RHSType>
-SUNLinearSolver_ID SUNLinSolGetID_BGMR(SUNLinearSolver S);
+
+inline SUNLinearSolver_ID SUNLinSolGetID_BGMR([[maybe_unused]] SUNLinearSolver S)
+{
+  return (SUNLINEARSOLVER_CUSTOM);
+}
 
 template <typename RHSType>
 SUNErrCode SUNLinSolSetATimes_BGMR(SUNLinearSolver S, void* ATData,
-                                    SUNATimesFn ATimes);
+                                    SUNATimesFn ATimes)
+{
+  /* set function pointers to integrator-supplied ATimes routine
+     and data, and return with success */
+  (void)ATimes; // unused
+  bgmr_content<RHSType>(S)->cvode_mem = ATData;
+  return SUN_SUCCESS;
+}
 
 template <typename RHSType>
 SUNErrCode SUNLinSolSetScalingVectors_BGMR(SUNLinearSolver S, N_Vector s1,
-        N_Vector s2);
+                                            N_Vector s2)
+{
+  /* set N_Vector pointers to integrator-supplied scaling vectors,
+     and return with success */
+  bgmr_content<RHSType>(S)->s1 = s1;
+  //bgmr_content<RHSType>(S)->s2 = s2;
+  return SUN_SUCCESS;
+}
+
+inline SUNErrCode SUNLinSolSetZeroGuess_BGMR([[maybe_unused]] SUNLinearSolver S, 
+                                             [[maybe_unused]] sunbooleantype onff)
+{
+  return SUN_SUCCESS;
+}
 
 template <typename RHSType>
-SUNErrCode SUNLinSolSetZeroGuess_BGMR(SUNLinearSolver S, sunbooleantype onff);
+SUNErrCode SUNLinSolInitialize_BGMR(SUNLinearSolver S)
+{
+  auto* content = bgmr_content<RHSType>(S);
+  return content->init();
+}
 
 template <typename RHSType>
-SUNErrCode SUNLinSolInitialize_BGMR(SUNLinearSolver S);
+SUNErrCode SUNLinSolSetPreconditioner_BGMR(SUNLinearSolver S, void* PData,
+                                           SUNPSetupFn Psetup,
+                                           SUNPSolveFn Psolve)
+{
+  /* set function pointers to integrator-supplied Psetup and PSolve
+     routines and data, and return with success */
+  bgmr_content<RHSType>(S)->Psetup = Psetup;
+  bgmr_content<RHSType>(S)->Psolve = Psolve;
+  bgmr_content<RHSType>(S)->PData  = PData;
+  return SUN_SUCCESS;
+}
 
 template <typename RHSType>
-SUNErrCode SUNLinSolSetPreconditioner_BGMR(SUNLinearSolver S, void* P_data,
-                                            SUNPSetupFn Pset, SUNPSolveFn Psol);
+int SUNLinSolSetup_BGMR(SUNLinearSolver S, [[maybe_unused]] SUNMatrix A)
+{
+  int status = SUN_SUCCESS;
+
+  /* Set shortcuts to BGMR memory structures */
+  SUNPSetupFn Psetup = bgmr_content<RHSType>(S)->Psetup;
+  void* PData        = bgmr_content<RHSType>(S)->PData;
+
+  /* no solver-specific setup is required, but if user-supplied
+     Psetup routine exists, call that here */
+  if (Psetup != NULL)
+  {
+    status = Psetup(PData);
+    if (status != 0)
+    {
+      // options, SUNLS_PSET_FAIL_UNREC or SUNLS_PSET_FAIL_REC
+      // NOTE: schur_psetup only returns 0 so this isnt a possible branch currently
+      return (SUNLS_PSET_FAIL_UNREC);
+    }
+  }
+
+  /* return with success */
+  return SUN_SUCCESS;
+}
 
 template <typename RHSType>
-int SUNLinSolSetup_BGMR(SUNLinearSolver S, SUNMatrix A);
+int SUNLinSolSolve_BGMR(SUNLinearSolver S, [[maybe_unused]] SUNMatrix A,
+                         N_Vector x, N_Vector b, sunrealtype delta)
+{
+  auto* content = bgmr_content<RHSType>(S);
+  return content->solve(x, b, delta);
+}
 
 template <typename RHSType>
-int SUNLinSolSolve_BGMR(SUNLinearSolver S, SUNMatrix A,
-                         N_Vector x, N_Vector b, sunrealtype delta);
+int SUNLinSolNumIters_BGMR(SUNLinearSolver S)
+{
+  return (bgmr_content<RHSType>(S)->numiters);
+}
 
 template <typename RHSType>
-int SUNLinSolNumIters_BGMR(SUNLinearSolver S);
+sunrealtype SUNLinSolResNorm_BGMR(SUNLinearSolver S)
+{
+  return (bgmr_content<RHSType>(S)->resnorm);
+}
 
 template <typename RHSType>
-sunrealtype SUNLinSolResNorm_BGMR(SUNLinearSolver S);
+sunindextype SUNLinSolLastFlag_BGMR(SUNLinearSolver S)
+{
+  return (bgmr_content<RHSType>(S)->last_flag);
+}
 
 template <typename RHSType>
-sunindextype SUNLinSolLastFlag_BGMR(SUNLinearSolver S);
+SUNErrCode SUNLinSolFree_BGMR(SUNLinearSolver S)
+{ 
+  if (S == nullptr) {
+    return SUN_SUCCESS;
+  }
+  auto* content = bgmr_content<RHSType>(S);
+  delete content;
+  S->content = nullptr;
+  SUNLinSolFreeEmpty(S);
+  return SUN_SUCCESS;
+}
 
 template <typename RHSType>
-SUNErrCode SUNLinSolFree_BGMR(SUNLinearSolver S);
+SUNLinearSolver SUNLinSol_BatchedGMRES(N_Vector y, int pretype, 
+  ordinal_type gmres_max_iter, ordinal_type system_size,  ordinal_type n_systems,
+  Impl::MultiphaseRHSFunctor<RHSType> rhs_functor,
+  typename SUNLinearSolverContent_BatchedGMRES<RHSType>::policy_type policy, 
+  SUNContext sunctx)
+{
+  /* check that the supplied N_Vector supports all requisite operations */
+  if (y == nullptr || y->ops->nvgetdevicearraypointer == nullptr || y->ops->nvgetlength == nullptr) {
+    return nullptr;
+  }
+  // ensure the problem has the right stucture
+  if (N_VGetLength(y) != (sunindextype)n_systems * system_size) { 
+    return nullptr; 
+  }
+
+  /* check for legal pretype; if illegal use defaults */
+  if ((pretype != SUN_PREC_NONE) && (pretype != SUN_PREC_RIGHT))
+  {
+    pretype = SUN_PREC_NONE;
+  }
+
+  if (gmres_max_iter <= 0) { 
+    gmres_max_iter = BGMR_MAXITER_DEFAULT; 
+  }
+
+  // Create content
+  SUNLinearSolverContent_BatchedGMRES<RHSType>* content;
+  content = new SUNLinearSolverContent_BatchedGMRES<RHSType>(rhs_functor, 
+    system_size, n_systems, gmres_max_iter, pretype, policy);
+
+
+  /* Create linear solver */
+  SUNLinearSolver S = SUNLinSolNewEmpty(sunctx);
+  if (S == nullptr) {
+    delete content;
+    return nullptr;
+  }
+
+  /* Attach operations */
+  S->ops->gettype           = SUNLinSolGetType_BGMR;
+  S->ops->getid             = SUNLinSolGetID_BGMR;
+  S->ops->setatimes         = SUNLinSolSetATimes_BGMR<RHSType>;              // using to set cvode_mem off AData
+  S->ops->setpreconditioner = SUNLinSolSetPreconditioner_BGMR<RHSType>;      // set pointers for Psetup, PSolve, Pdata
+  S->ops->setscalingvectors = SUNLinSolSetScalingVectors_BGMR<RHSType>;      // just uses s1
+  S->ops->setzeroguess      = SUNLinSolSetZeroGuess_BGMR;           // no-op shim, return success
+  S->ops->initialize        = SUNLinSolInitialize_BGMR<RHSType>;             // calls SUNLinearSolverContent_BatchedGMRES::init()
+  S->ops->setup             = SUNLinSolSetup_BGMR<RHSType>;                  // setup the preconditioner if user psetup routine passed to CVODE
+  S->ops->solve             = SUNLinSolSolve_BGMR<RHSType>;                  // calls SUNLinearSolverContent_BatchedGMRES::solve()
+  S->ops->numiters          = SUNLinSolNumIters_BGMR<RHSType>;               // return SUNLinearSolverContent_BatchedGMRES::numiters
+  S->ops->resnorm           = SUNLinSolResNorm_BGMR<RHSType>;                // return SUNLinearSolverContent_BatchedGMRES::resnorm
+  S->ops->resid             = NULL;                                 // unused
+  S->ops->lastflag          = SUNLinSolLastFlag_BGMR<RHSType>;               // return SUNLinearSolverContent_BatchedGMRES::last_flag
+  S->ops->space             = NULL;                                 // unused
+  S->ops->free              = SUNLinSolFree_BGMR<RHSType>;                   // wrapper for calling .free()
+
+  /* Attach content */
+  S->content = content;
+
+  return (S);
+}
 
 } // namespace TChem

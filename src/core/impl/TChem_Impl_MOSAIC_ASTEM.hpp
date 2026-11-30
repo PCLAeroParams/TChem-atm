@@ -1381,16 +1381,14 @@
       return Kokkos::subview(v, ibin, Kokkos::ALL());
     };
 
-    Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
-      [&](const ordinal_type ibin, real_type& sum) { sum = sum + kg(ibin, mosaic.ih2so4_g); }, sumkg_h2so4);
-    Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
-      [&](const ordinal_type ibin, real_type& sum) { sum = sum + kg(ibin, mosaic.imsa_g); }, sumkg_msa);
-    Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
-      [&](const ordinal_type ibin, real_type& sum) { sum = sum + kg(ibin, mosaic.inh3_g); }, sumkg_nh3);
-    Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
-      [&](const ordinal_type ibin, real_type& sum) { sum = sum + kg(ibin, mosaic.ihno3_g); }, sumkg_hno3);
-    Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
-      [&](const ordinal_type ibin, real_type& sum) { sum = sum + kg(ibin, mosaic.ihcl_g); }, sumkg_hcl);
+    // every thread adds the particles in MOSAIC's order, so every thread gets MOSAIC's sums
+    for (ordinal_type ibin = 0; ibin < nbin_a; ++ibin) {
+      sumkg_h2so4 = sumkg_h2so4 + kg(ibin, mosaic.ih2so4_g);
+      sumkg_msa   = sumkg_msa   + kg(ibin, mosaic.imsa_g);
+      sumkg_nh3   = sumkg_nh3   + kg(ibin, mosaic.inh3_g);
+      sumkg_hno3  = sumkg_hno3  + kg(ibin, mosaic.ihno3_g);
+      sumkg_hcl   = sumkg_hcl   + kg(ibin, mosaic.ihcl_g);
+    }
 
     // integrate h2so4 and msa condensation analytically, and
     // compute max allowable nh3, hno3, and hcl condensation

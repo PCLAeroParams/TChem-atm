@@ -259,7 +259,7 @@ struct SchurPrecon {
      gamma(gamma_in) {
 
       n_equations = problem_type::getNumberOfTimeODEs(rhs_data.kmcd, rhs_data.amcd);
-      n_active_gas_species = RHSType::getNumberActiveGases(rhs_data.kmcd)
+      n_active_gas_species = RHSType::getNumberActiveGases(rhs_data.kmcd);
       n_condensible_gas_species = RHSType::getNumberCondensibleGases(rhs_data.amcd);
 
      }

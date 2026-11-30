@@ -486,7 +486,7 @@ int main(int argc, char *argv[]) {
         y, pretype, bgmr_max_iter, system_size, n_systems, rhs_functor, policy, sunctx);
       if (check_ptr(bgmr, "SUNLinSol_BatchedGMRES")) { return 1; }
       // Diagnostic printing (once per Newton solve, turn off/on with --verbose)
-      TChem::SUNLinSol_BatchedGMRESSetVerbose(bgmr, verbose);
+      TChem::SUNLinSol_BatchedGMRESSetVerbose<RHSType>(bgmr, verbose);
       LS = std::make_unique<sundials::experimental::SUNLinearSolverView>(std::move(bgmr));
 
       // Attach the linear solver to CVODE

@@ -409,8 +409,8 @@ set(ERROR_THRESHOLDS
     ${DEFAULT_TOL} # MESA_convergence_criterion_output_ts_0
     ${DEFAULT_TOL} # MESA_flux_salt_output_ts_0
     ${DEFAULT_TOL} # aerosol_phase_state_output_ts_0
-    1e-12 # calculate_kelvin_output_ts_0 (MOSAIC's pi of 3.1415926 matters at about 6e-9)
-    ${DEFAULT_TOL} # ASTEM_non_volatiles_output_ts_0
+    ${DEFAULT_TOL} # calculate_kelvin_output_ts_0
+    1e-7 # ASTEM_non_volatiles_output_ts_0 (Skywalker writes 10 digits; the L1 norm adds kel's rounding over 22 particles to 7e-8)
     ${DEFAULT_TOL} # cubic_output_ts_0
     ${DEFAULT_TOL} # ASTEM_flux_dry_case1_output_ts_0
     ${DEFAULT_TOL} # ASTEM_flux_dry_case2_output_ts_0

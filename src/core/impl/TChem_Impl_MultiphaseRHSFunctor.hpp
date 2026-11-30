@@ -71,8 +71,8 @@ struct MultiphaseRHSFunctor {
             (n_particles_track.span() == 0 || n_particles_track(i_member) < 0) 
             ? rhs_data.amcd.nParticles : n_particles_track(i_member);
 
-        // configure the per-system problem on a shallow copy of *this
-        // allows us to return a member slice of each view and call operator() to evaluate the member's RHS
+        // configure the per-system problem on a shallow copy of *this, return system
+        // level slice of each member view
         MultiphaseRHSFunctor sliced = *this; // already assigns rhs_data
         sliced.num_concentration_at_i       = num_conc_at_i;
         sliced.const_tracers_at_i           = constYs_i;
@@ -84,11 +84,10 @@ struct MultiphaseRHSFunctor {
         return sliced;
     }
 
-    // team-collective whole-vector RHS: fills f_out with f(x) using the whole team.
+    // Compute system-level RHS f_out at state x
     template <typename MemberType, typename InView, typename OutView>
     KOKKOS_INLINE_FUNCTION
     void operator()(const MemberType& member, const InView& x, const OutView& f_out) const {
-        //problem.computeFunction(member, x, f_out);
 
         // check if trying to call operator on non-sliced MultiphaseRHSFunctor
         if (!slice_flag){

@@ -75,6 +75,14 @@ struct MultiphaseRHS_SIMPOL
     return n_condensible_gas_species;
   }
 
+  KOKKOS_INLINE_FUNCTION 
+  static ordinal_type getNumberActiveGases(const kinetic_model_data_type& kmcd)
+  {
+    ordinal_type n_active_gas_species = rhs_data.kmcd.nSpec - rhs_data.kmcd.nConstSpec;
+    return n_active_gas_species;
+  }
+
+
   template<typename MemberType>
   KOKKOS_INLINE_FUNCTION static
   void team_invoke(const MemberType& member,

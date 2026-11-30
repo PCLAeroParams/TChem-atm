@@ -459,7 +459,7 @@ set(ERROR_THRESHOLDS
     ${DEFAULT_TOL} # aerosol_phase_state_mixed_output_ts_0
     ${DEFAULT_TOL} # MESA_estimate_eleliquid_camsa2_output_ts_0
     ${DEFAULT_TOL} # ASTEM_non_volatiles_perturbed_output_ts_0
-    ${DEFAULT_TOL} # ASTEM_output_ts_0
+    1e-7 # ASTEM_output_ts_0 (Skywalker writes 10 digits; the L1 norm adds kel's rounding over 22 particles to 7e-8)
     ${DEFAULT_TOL} # ASTEM_perturbed_output_ts_0
 )
 

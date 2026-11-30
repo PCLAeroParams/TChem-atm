@@ -31,6 +31,11 @@ namespace Impl {
 template<typename ValueType, typename DeviceType>
 struct MultiphaseRHS_SIMPOL
 {
+  // TODO LATER: We currently access RHS member functions without instantiating an 
+  // instance of the RHS (i.e., MultiphaseRHS_SIMPOL::team_invoke()...). Personally, 
+  // I'm thinking it may be cleaner to instantiate a RHS object, particularly because
+  // the current approach requires intermediate code to create team level slices and then
+  // call the team invoke (e.g., MultiphaseRHSFunctor)
   using value_type = ValueType;
   using device_type = DeviceType;
   using scalar_type = typename ats<value_type>::scalar_type;
@@ -64,9 +69,9 @@ struct MultiphaseRHS_SIMPOL
   }
 
   KOKKOS_INLINE_FUNCTION 
-  static ordinal_type getNumberCondensibleGases(const data_type& rhs_data)
+  static ordinal_type getNumberCondensibleGases(const aerosol_model_data_type& amcd)
   {
-    ordinal_type n_condensible_gas_species = rhs_data.amcd.nSimpol_tran;
+    ordinal_type n_condensible_gas_species = amcd.nSimpol_tran;
     return n_condensible_gas_species;
   }
 

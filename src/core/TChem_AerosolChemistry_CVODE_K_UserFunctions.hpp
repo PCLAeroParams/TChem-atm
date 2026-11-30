@@ -261,7 +261,7 @@ struct SchurPrecon {
       // TODO probably want a dedicated RHS routine for calculating active species
       n_active_gas_species = rhs_data.kmcd.nSpec - rhs_data.kmcd.nConstSpec;
       n_equations = problem_type::getNumberOfTimeODEs(rhs_data.kmcd, rhs_data.amcd);
-      n_condensible_gas_species = RHSType::getNumberCondensibleGases(rhs_data);
+      n_condensible_gas_species = RHSType::getNumberCondensibleGases(rhs_data.amcd);
 
      }
 

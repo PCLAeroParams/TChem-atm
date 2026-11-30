@@ -241,6 +241,8 @@ void TChem::Driver::createAerosolModelConstData() {
   printf("Number of aerosol species %d \n", _amcd_host.nSpec);
   printf("Maximum number of particles %d \n", _amcd_host.nParticles);
   printf("End creating amcd \n");
+  // TODO get multiphase rhs typename, assign to _multiphase_rhs_typename ("MOSAIC", "SIMPOL", etc.)
+  _multiphase_rhs_typename = "SIMPOL";
 }
 
 /**
@@ -263,6 +265,28 @@ void TChem::Driver::createNumberConcentrationVector(ordinal_type nBatch) {
  * Allocate persistent device work views used by doTimestep.
  */
 void TChem::Driver::createDeviceWorkViews() {
+
+  // select implementation based on multiphase RHS type
+  // TODO replace with a Driver class-level template on RHS later..
+  if (_multiphase_rhs_typename == "SIMPOL"){
+    createDeviceWorkViewsImpl<TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>>();
+  }
+  else if (_multiphase_rhs_typename == "MOSAIC"){
+    fprintf(stderr, "TChem error: MOSAIC RHS not implemented\n");
+    exit(1);
+    // TODO add type
+    //createDeviceWorkViewsImpl<MOSAIC_RHS_Type>();
+  }
+  else { // invalid rhs type
+      fprintf(stderr, "TChem error: Invalid multiphase RHS type %s\n", 
+        _multiphase_rhs_typename.c_str());
+      exit(1);
+  }
+
+}
+
+template <typename RHSType>
+void TChem::Driver::createDeviceWorkViewsImpl() {
   const auto stateVecDim = getLengthOfStateVector();
   _state_device = real_type_2d_view_device("state_device", _nBatch, stateVecDim);
   _number_conc_device = real_type_2d_view_device("number_conc_device", _nBatch, getNumberConcentrationVectorSize());
@@ -275,7 +299,7 @@ void TChem::Driver::createDeviceWorkViews() {
   // Preconditioner-related views
   if (_ls_precon) {
     const ordinal_type n_active_gas_species = _kmcd_host.nSpec - _kmcd_host.nConstSpec;
-    const ordinal_type n_condensible_gas_species = _amcd_host.nSimpol_tran; // TODO this currently gives the # of condensible species for the SIMPOL mechanism, should replace with general condensible species count
+    const ordinal_type n_condensible_gas_species = RHSType::getNumberCondensibleGases(_amcd_device); // note AMCD has to know the condensible species, must be specfied at ingest and amcd setup
     // Jacobian blocks
     _Jgg_device = real_type_3d_view_device("Jgg_device", _nBatch, n_active_gas_species, n_active_gas_species);
     _Jgp_device = real_type_4d_view_device("Jgp_device", _nBatch, _amcd_host.nParticles, n_condensible_gas_species, _amcd_host.nSpec);
@@ -287,6 +311,9 @@ void TChem::Driver::createDeviceWorkViews() {
     // Buffer for intermediate matrix-product in Schur-complement calculation
     _W_device = real_type_4d_view_device("W_device", _nBatch, _amcd_host.nParticles, _amcd_host.nSpec, n_condensible_gas_species);
   }
+
+  // TODO if RHSType is MOSAIC, allocate the mosaic data
+  // if constexpr (std::is_same_v<RHSType, MOSAIC_RHS_TYPE>) { allocate mosaic_data}
 }
 
 /**
@@ -546,6 +573,28 @@ void TChem::Driver::setNParticlesTrack(ordinal_type n, ordinal_type i_batch) {
 /* Integrate a time step */
 void TChem::Driver::doTimestep(const double del_t){
 
+  // select doTimestep implementation based on multiphase RHS type
+  // TODO replace with a Driver class-level template on RHS later..
+  if (_multiphase_rhs_typename == "SIMPOL"){
+    doTimestepImpl<TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>>(del_t);
+  }
+  else if (_multiphase_rhs_typename == "MOSAIC"){
+    fprintf(stderr, "TChem error: MOSAIC RHS not implemented\n");
+    exit(1);
+    // TODO add type
+    //doTimestepImpl<MOSAIC_RHS_Type>(del_t);
+  } 
+  else { // invalid rhs type
+      fprintf(stderr, "TChem error: Invalid multiphase RHS type %s\n", 
+        _multiphase_rhs_typename.c_str());
+      exit(1);
+  }
+
+} // doTimestep
+
+template <typename RHSType>
+void TChem::Driver::doTimestepImpl(const double del_t){
+
   using VecType   = sundials::kokkos::Vector<TChem::exec_space>;
   using MatType   = sundials::kokkos::DenseMatrix<TChem::exec_space>;
   using LSType    = sundials::kokkos::DenseLinearSolver<TChem::exec_space>;
@@ -557,8 +606,7 @@ void TChem::Driver::doTimestep(const double del_t){
       typename Tines::UseThisDevice<TChem::host_exec_space>::type;
   using problem_type =
       TChem::Impl::AerosolChemistry_Problem<real_type, interf_host_device_type>;
-  using problem_type_device = 
-      TChem::Impl::AerosolChemistry_Problem<real_type, device_type>;
+  //using problem_type_device = TChem::Impl::AerosolChemistry_Problem<real_type, device_type>;
   using policy_type =
       typename TChem::UseThisTeamPolicy<TChem::exec_space>::type;
 
@@ -708,11 +756,8 @@ void TChem::Driver::doTimestep(const double del_t){
   // Create CVODE using Backward Differentiation Formula methods
   void* cvode_mem = CVodeCreate(CV_BDF, sunctx);
 
-  // Multiphase RHS type used by the CVODE callbacks (SIMPOL only for now)
-  using simpol_rhs_type = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>;
-
   // Initialize the integrator and set the ODE right-hand side function
-  int retval = CVodeInit(cvode_mem, TChem::AerosolChemistry_CVODE_K::f<simpol_rhs_type>, T0, y);
+  int retval = CVodeInit(cvode_mem, TChem::AerosolChemistry_CVODE_K::f<RHSType>, T0, y);
 
   retval = CVodeSetMaxNumSteps(cvode_mem, _max_num_time_iterations);
   retval = CVodeSetMinStep(cvode_mem, _dtmin);
@@ -736,39 +781,33 @@ void TChem::Driver::doTimestep(const double del_t){
     pretype = SUN_PREC_NONE;
   }
 
+  using rhs_data_type = typename RHSType::data_type;
+  rhs_data_type rhs_data = RHSType::make_data(udata); // container for amcd, kmcd
+
   // Select linear solver to attach to CVODE
   if (_linear_solver == 1){
     // SUNDIALS Sparse GMRES (unbatched)
-    //printf("TChem solver configuration:\n");
-    //printf("..Integrator: SUNDIALS CVODE\n");
-    //printf("..Linear Solver: SUNDIALS SPGMR (unbatched)\n");
     LS = std::make_unique<sundials::experimental::SUNLinearSolverView>(
       SUNLinSol_SPGMR(y, pretype, _krylov_dimension, sunctx));
   } else if (_linear_solver == 2){
     // Kokkos-Kernels Batched GMRES 
-    //printf("TChem solver configuration:\n");
-    //printf("..Integrator: SUNDIALS CVODE\n");
-    //printf("..Linear Solver: Kokkos Kernels Batched GMRES\n");
     // Create a MultiphaseRHSFunctor object for the batch of teams
-    using AerosolRHS = TChem::Impl::MultiphaseRHSFunctor<problem_type_device>;
-    AerosolRHS rhs_object(_number_conc_device, _const_tracers_device,
-      _temperature_device, _pressure_device, _kmcd_device, _amcd_device,
+    using RHSFunctorType = TChem::Impl::MultiphaseRHSFunctor<RHSType>;
+    RHSFunctorType rhs_functor(_number_conc_device, _const_tracers_device,
+      _temperature_device, _pressure_device, rhs_data,
       _n_particles_track_device);
 
     ordinal_type system_size = number_of_equations;
     ordinal_type n_systems = static_cast<ordinal_type>(_nBatch);
 
     // Create linear solver
-    SUNLinearSolver bgmr = TChem::SUNLinSol_BatchedGMRES(
-      y, pretype, _krylov_dimension, system_size, n_systems, rhs_object, policy, sunctx);
+    SUNLinearSolver bgmr = TChem::SUNLinSol_BatchedGMRES<RHSType>(
+      y, pretype, _krylov_dimension, system_size, n_systems, rhs_functor, policy, sunctx);
 
     //if (check_ptr(bgmr, "SUNLinSol_BatchedGMRES")) { return 1; }
     // Diagnostic printing (once per Newton solve, turn off/on with --verbose)
     //TChem::SUNLinSol_BatchedGMRESSetVerbose(bgmr, verbose);
-    // std::move hands custody of the solver to LS so it automatically 
-    // gets freed when LS is destroyed (only needed bc we define the lvalue bgmr, 
-    // could pass in SUNLinSol_BatchedGMRES directly to LS like for spgmr 
-    // if we didn't care about checking if solver returns null pointer)
+
     LS = std::make_unique<sundials::experimental::SUNLinearSolverView>(std::move(bgmr));
   } else { // catch for solver type not in (1, 2)
       fprintf(stderr, "TChem error: Invalid linear solver type %d\n", _linear_solver);
@@ -784,13 +823,12 @@ void TChem::Driver::doTimestep(const double del_t){
     // only SPGMR uses the batch-level psolve routine, BGMR ignores it and instead 
     // calls the team-level SchurPrecon.team_solve within the BGMR functor. 
     retval = CVodeSetPreconditioner(cvode_mem,
-      TChem::AerosolChemistry_CVODE_K::schur_psetup<simpol_rhs_type>,
-      TChem::AerosolChemistry_CVODE_K::schur_psolve<simpol_rhs_type>);
+      TChem::AerosolChemistry_CVODE_K::schur_psetup<RHSType>,
+      TChem::AerosolChemistry_CVODE_K::schur_psolve<RHSType>);
     check_flag(retval, "CVodeSetPreconditioner");
   }
 
-  per_team_extent
-       = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>::getWorkSpaceSize(_kmcd_device, _amcd_device);
+  per_team_extent = RHSType::getWorkSpaceSize(rhs_data); // scratch size needed
 
   const ordinal_type per_team_scratch =
     TChem::Scratch<real_type_1d_view_type>::shmem_size(per_team_extent);

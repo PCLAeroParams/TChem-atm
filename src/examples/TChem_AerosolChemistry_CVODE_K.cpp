@@ -50,6 +50,9 @@ using MatType   = sundials::kokkos::DenseMatrix<TChem::exec_space>;
 using LSType    = sundials::kokkos::DenseLinearSolver<TChem::exec_space>;
 using SizeType  = VecType::size_type;
 
+using RHSType = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>;
+using rhs_data_type = typename RHSType::data_type;
+
 // Check for an unrecoverable (negative) return value from a SUNDIALS function
 static int check_flag(const int flag, const std::string funcname)
 {
@@ -401,8 +404,7 @@ int main(int argc, char *argv[]) {
 
 
     // Initialize the integrator and set the ODE right-hand side function
-    using simpol_rhs_type = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>;
-    int retval = CVodeInit(cvode_mem, TChem::AerosolChemistry_CVODE_K::f<simpol_rhs_type>, T0, y);
+    int retval = CVodeInit(cvode_mem, TChem::AerosolChemistry_CVODE_K::f<RHSType>, T0, y);
     if (check_flag(retval, "CVodeInit")) { return 1; }
 
 
@@ -419,6 +421,10 @@ int main(int argc, char *argv[]) {
     std::unique_ptr<sundials::ConvertibleTo<SUNLinearSolver>> LS;
 
     ordinal_type per_team_extent=0;
+
+    // NOTE this rhs data construction is specific to SIMPOL RHS, could break if
+    // data object defined in MultiphaseRHS_SIMPOL::data_type is modified
+    rhs_data_type rhs_data = {kmcd, amcd}; 
 
     // Select the linear solver to attach to CVODE 
     // - 0: Kokkos Batched Dense LU-based solver
@@ -459,17 +465,16 @@ int main(int argc, char *argv[]) {
       // Attach the linear solver to CVODE
       retval = CVodeSetLinearSolver(cvode_mem, LS->Convert(), nullptr);
       if (check_flag(retval, "CVodeSetLinearSolver")) { return 1; }
-      per_team_extent
-         = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>::getWorkSpaceSize(kmcd, amcd);
+      per_team_extent = RHSType::getWorkSpaceSize(rhs_data);
 
     }
     else if (solver_type == 2){
       auto n_particles_track = udata.n_particles_track; // empty (track all particles)
 
       // Create a MultiphaseRHSFunctor object for the batch of teams
-      using AerosolRHS = TChem::Impl::MultiphaseRHSFunctor<problem_type>;
-      AerosolRHS rhs_object(num_concentration, const_tracers, 
-        temperature, pressure, kmcd, amcd, n_particles_track);
+      using RHSFunctorType = TChem::Impl::MultiphaseRHSFunctor<RHSType>;
+      RHSFunctorType rhs_functor(num_concentration, const_tracers, 
+        temperature, pressure, rhs_data, n_particles_track);
 
       ordinal_type system_size = number_of_equations;
       ordinal_type n_systems = static_cast<ordinal_type>(nBatch); // nBatch was defined int so need to convert to ordinal_type to ensure correct type passed to linear solver
@@ -477,8 +482,8 @@ int main(int argc, char *argv[]) {
       // turn preconditioning off (TODO could pass this as a command line arg)
       int pretype = SUN_PREC_NONE;
       // Create linear solver
-      SUNLinearSolver bgmr = TChem::SUNLinSol_BatchedGMRES(
-        y, pretype, bgmr_max_iter, system_size, n_systems, rhs_object, policy, sunctx);
+      SUNLinearSolver bgmr = TChem::SUNLinSol_BatchedGMRES<RHSType>(
+        y, pretype, bgmr_max_iter, system_size, n_systems, rhs_functor, policy, sunctx);
       if (check_ptr(bgmr, "SUNLinSol_BatchedGMRES")) { return 1; }
       // Diagnostic printing (once per Newton solve, turn off/on with --verbose)
       TChem::SUNLinSol_BatchedGMRESSetVerbose(bgmr, verbose);
@@ -487,8 +492,7 @@ int main(int argc, char *argv[]) {
       // Attach the linear solver to CVODE
       retval = CVodeSetLinearSolver(cvode_mem, LS->Convert(), nullptr);
       if (check_flag(retval, "CVodeSetLinearSolver")) { return 1; }
-
-      per_team_extent = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>::getWorkSpaceSize(kmcd, amcd);
+      per_team_extent = RHSType::getWorkSpaceSize(rhs_data);
 
     } else { // catch for solver type not in (0, 1, 2)
       printf("Invalid solver type %d\n", solver_type);

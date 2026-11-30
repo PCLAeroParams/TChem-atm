@@ -34,6 +34,7 @@ namespace Impl {
   template<typename ValueType, typename DeviceType>
   struct AerosolChemistry_Problem
   {
+
     using value_type = ValueType;
     using device_type = DeviceType;
     using scalar_type = typename ats<value_type>::scalar_type;
@@ -49,6 +50,9 @@ namespace Impl {
     using value_type_2d_view_type = Tines::value_type_2d_view<value_type,device_type>;
     using kinetic_model_type= KineticModelNCAR_ConstData<device_type>;
     using aerosol_model_data_type= AerosolModel_ConstData<device_type>;
+
+    using RHSType = Impl::MultiphaseRHS_SIMPOL<real_type, device_type>;
+    using rhs_data_type = typename RHSType::data_type;
 
     real_type_1d_view_type _work;
     real_type_1d_view_type _work_cvode;
@@ -113,8 +117,11 @@ namespace Impl {
     const aerosol_model_data_type& amcd)
     {
 
-      const ordinal_type src_workspace_size
-      = MultiphaseRHS_SIMPOL<value_type, device_type>::getWorkSpaceSize(kmcd, amcd);
+      // NOTE this rhs data construction is specific to SIMPOL RHS, could break if
+      // data object defined in MultiphaseRHS_SIMPOL::data_type is modified
+      rhs_data_type rhs_data = {kmcd, amcd};
+
+      const ordinal_type src_workspace_size = RHSType::getWorkSpaceSize(rhs_data);
       const ordinal_type m = getNumberOfEquations(kmcd,amcd);
       // src term + jacobian
       const ordinal_type workspace_size = (src_workspace_size + 2*m);
@@ -135,11 +142,15 @@ namespace Impl {
     KOKKOS_INLINE_FUNCTION void computeFunction(const MemberType& member,
                                                 const real_type_1d_view_type& x,
                                                 const real_type_1d_view_type& f) const
-    {
-      Impl::MultiphaseRHS_SIMPOL<real_type, device_type>
-        ::team_invoke(member, _temperature, _pressure,
-                      _number_conc, x,
-                      _const_concentration,  f, _work, _kmcd, _amcd, _amcd.nParticles);
+    { 
+
+      // NOTE this rhs data construction is specific to SIMPOL RHS, could break if
+      // data object defined in MultiphaseRHS_SIMPOL::data_type is modified
+      rhs_data_type rhs_data = {_kmcd, _amcd};
+
+      RHSType::team_invoke(member, _temperature, _pressure, _number_conc, x,
+                           _const_concentration,  f, _work, rhs_data,
+                           _amcd.nParticles);
       member.team_barrier();
 
     }

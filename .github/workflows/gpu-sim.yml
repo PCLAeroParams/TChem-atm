@@ -188,5 +188,5 @@ jobs:
       - name: Run the tests on the simulated GPU
         working-directory: _build/tchem_atm
         run: |
-          ctest --output-on-failure --timeout 1800 -j2 \
+          ctest --output-on-failure --timeout 1800 \
             -E '^validate_batched_CB5SimpolAerosolChemistry_KokkosKernels$'

@@ -94,6 +94,8 @@ int main(int argc, char *argv[]) {
     using real_type_3d_view_type = Tines::value_type_3d_view<real_type, device_type>;
     using real_type_2d_view_host_type = Tines::value_type_2d_view<real_type, host_device_type>;
 
+    using RHSType = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>;
+    using rhs_data_type = RHSType::data_type;
 
     TChem::exec_space().print_configuration(std::cout, detail);
     TChem::host_exec_space().print_configuration(std::cout, detail);
@@ -191,6 +193,10 @@ int main(int argc, char *argv[]) {
        policy = policy_type(exec_space_instance, nBatch,  team_size);
     }
 
+    // NOTE this rhs data construction is specific to SIMPOL RHS, could break if
+    // data object defined in MultiphaseRHS_SIMPOL::data_type is modified
+    rhs_data_type rhs_data = {kmcd, amcd};
+
     using range_type = Kokkos::pair<ordinal_type, ordinal_type>;
     const ordinal_type level = 1;
     ordinal_type per_team_extent=0.0;
@@ -200,7 +206,7 @@ int main(int argc, char *argv[]) {
 
     if (do_rhs){
       per_team_extent
-         = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>::getWorkSpaceSize(kmcd, amcd);
+         = RHSType::getWorkSpaceSize(rhs_data);
     }
     const ordinal_type per_team_scratch =
     TChem::Scratch<real_type_1d_view_type>::shmem_size(per_team_extent);
@@ -280,14 +286,11 @@ int main(int argc, char *argv[]) {
 
         /// problem workspace
         /// problem setup
-        const ordinal_type problem_workspace_size
-         = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>::getWorkSpaceSize(kmcd, amcd);
+        const ordinal_type problem_workspace_size = RHSType::getWorkSpaceSize(rhs_data);
         auto pw = real_type_1d_view_type(wptr, problem_workspace_size);
         wptr +=problem_workspace_size;
-        TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>
-        ::team_invoke(member, temperature, pressure,
-                      number_conc_at_i, vals,
-                      constYs,  rhs_at_i, pw, kmcd, amcd, amcd.nParticles);
+        RHSType::team_invoke(member, temperature, pressure, number_conc_at_i, vals,
+                      constYs,  rhs_at_i, pw, rhs_data, amcd.nParticles);
       });
 
       Kokkos::Profiling::popRegion();

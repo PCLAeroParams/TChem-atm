@@ -806,7 +806,7 @@ void TChem::Driver::doTimestepImpl(const double del_t){
 
     //if (check_ptr(bgmr, "SUNLinSol_BatchedGMRES")) { return 1; }
     // Diagnostic printing (once per Newton solve, turn off/on with --verbose)
-    //TChem::SUNLinSol_BatchedGMRESSetVerbose(bgmr, verbose);
+    //TChem::SUNLinSol_BatchedGMRESSetVerbose<RHSType>(bgmr, _verbose);
 
     LS = std::make_unique<sundials::experimental::SUNLinearSolverView>(std::move(bgmr));
   } else { // catch for solver type not in (1, 2)

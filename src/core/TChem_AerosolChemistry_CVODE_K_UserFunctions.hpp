@@ -41,84 +41,6 @@ Sandia National Laboratories, New Mexico/Livermore, NM/CA, USA
 
 namespace TChem {
 
-
-struct TChemAerosolChemistryRHS {
-
-  using device_type      = typename Tines::UseThisDevice<exec_space>::type;
-  using problem_type = TChem::Impl::AerosolChemistry_Problem<real_type,device_type>;
-  using policy_type = typename UseThisTeamPolicy<exec_space>::type;
-  using real_type_1d_view_type = Tines::value_type_1d_view<real_type,device_type>;
-  using real_type_2d_view_type = Tines::value_type_2d_view<real_type,device_type>;
-  using ordinal_type_1d_view_type = Tines::value_type_1d_view<ordinal_type,device_type>;
-
-  real_type_2d_view_type rhs;
-  real_type_2d_view_type vals;
-  real_type_2d_view_type aero_num_conc;
-  real_type_2d_view_type const_tracers;
-  real_type_1d_view_type temperature;
-  real_type_1d_view_type pressure;
-  KineticModelNCAR_ConstData<device_type> kmcd;
-  AerosolModel_ConstData<device_type> amcd;
-  ordinal_type level;
-  ordinal_type per_team_extent;
-  ordinal_type m;
-  // Per-batch number of particles to evaluate in the RHS (length nBatch)
-  ordinal_type_1d_view_type n_particles_track;
-
-
-  TChemAerosolChemistryRHS(const real_type_2d_view_type& rhs_in,
-           const real_type_2d_view_type& vals_in,
-           const real_type_2d_view_type& aero_num_conc_in,
-           const real_type_2d_view_type& const_tracers_in,
-           const real_type_1d_view_type& temperature_in,
-           const real_type_1d_view_type& pressure_in,
-           const KineticModelNCAR_ConstData<device_type>& kmcd_in,
-           const AerosolModel_ConstData<device_type>& amcd_in,
-           const ordinal_type_1d_view_type& n_particles_track_in)
-   : rhs(rhs_in),
-     vals(vals_in),
-     aero_num_conc(aero_num_conc_in),
-     const_tracers(const_tracers_in),
-     temperature(temperature_in),
-     pressure(pressure_in),
-     kmcd(kmcd_in),
-     amcd(amcd_in),
-     n_particles_track(n_particles_track_in)
-     {
-      level = 1;
-      per_team_extent
-         = Impl::Aerosol_RHS<real_type, device_type>::getWorkSpaceSize(kmcd, amcd);
-      m = problem_type::getNumberOfTimeODEs(kmcd,amcd);
-     }
-
-  KOKKOS_INLINE_FUNCTION
-  void operator()(const typename policy_type::member_type& member) const {
-    const ordinal_type i = member.league_rank();
-
-    const real_type_1d_view_type rhs_at_i =
-    Kokkos::subview(rhs, i, Kokkos::ALL());
-    const real_type_1d_view_type vals_at_i =
-    Kokkos::subview(vals, i, Kokkos::ALL());
-    const real_type_1d_view_type number_conc_at_i =
-    Kokkos::subview(aero_num_conc, i, Kokkos::ALL());
-    TChem::Scratch<real_type_1d_view_type> work(member.team_scratch(level),
-                                   per_team_extent);
-    const real_type_1d_view_type constYs  = Kokkos::subview(const_tracers, i, Kokkos::ALL());
-    auto wptr = work.data();
-    auto pw = real_type_1d_view_type(wptr, per_team_extent);
-    wptr +=per_team_extent;
-    // Resolve the per-batch sentinel: -1 means track all particles.
-    // Check unallocated or -1 (default, all particles in a system)
-    const ordinal_type n_part_i =
-        (n_particles_track.span() == 0 || n_particles_track(i) < 0) 
-        ? amcd.nParticles : n_particles_track(i);
-    TChem::Impl::Aerosol_RHS<real_type, device_type>
-    ::team_invoke(member,
-    temperature(i), pressure(i), number_conc_at_i, vals_at_i, constYs,
-    rhs_at_i, pw, kmcd, amcd, n_part_i);
-  }
-};
-
 struct UserData
 {
   using host_device_type = typename Tines::UseThisDevice<host_exec_space>::type;
@@ -177,8 +99,84 @@ struct UserData
 
 };
 
+
+template <typename RHSType>
+struct TChemAerosolChemistryRHS {
+
+  using device_type      = typename Tines::UseThisDevice<exec_space>::type;
+  using problem_type = TChem::Impl::AerosolChemistry_Problem<real_type,device_type>;
+  using policy_type = typename UseThisTeamPolicy<exec_space>::type;
+  using real_type_1d_view_type = Tines::value_type_1d_view<real_type,device_type>;
+  using real_type_2d_view_type = Tines::value_type_2d_view<real_type,device_type>;
+  using ordinal_type_1d_view_type = Tines::value_type_1d_view<ordinal_type,device_type>;
+  using rhs_data_type = typename RHSType::data_type;
+
+  real_type_2d_view_type rhs;
+  real_type_2d_view_type vals;
+  real_type_2d_view_type aero_num_conc;
+  real_type_2d_view_type const_tracers;
+  real_type_1d_view_type temperature;
+  real_type_1d_view_type pressure;
+  ordinal_type level;
+  ordinal_type per_team_extent;
+  ordinal_type m;
+  rhs_data_type rhs_data;
+  // Per-system number of particles to evaluate in the RHS
+  ordinal_type_1d_view_type n_particles_track;
+  
+
+  TChemAerosolChemistryRHS(const real_type_2d_view_type& rhs_in,
+           const real_type_2d_view_type& vals_in,
+           const real_type_2d_view_type& aero_num_conc_in,
+           const real_type_2d_view_type& const_tracers_in,
+           const real_type_1d_view_type& temperature_in,
+           const real_type_1d_view_type& pressure_in,
+           const rhs_data_type& rhs_data_in,
+           const ordinal_type_1d_view_type& n_particles_track_in)
+   : rhs(rhs_in),
+     vals(vals_in),
+     aero_num_conc(aero_num_conc_in),
+     const_tracers(const_tracers_in),
+     temperature(temperature_in),
+     pressure(pressure_in),
+     rhs_data(rhs_data_in),
+     n_particles_track(n_particles_track_in)
+     {
+      level = 1;
+      per_team_extent = RHSType::getWorkSpaceSize(rhs_data);
+      m = problem_type::getNumberOfTimeODEs(rhs_data.kmcd, rhs_data.amcd);
+     }
+
+  KOKKOS_INLINE_FUNCTION
+  void operator()(const typename policy_type::member_type& member) const {
+    const ordinal_type i = member.league_rank();
+
+    const real_type_1d_view_type rhs_at_i =
+    Kokkos::subview(rhs, i, Kokkos::ALL());
+    const real_type_1d_view_type vals_at_i =
+    Kokkos::subview(vals, i, Kokkos::ALL());
+    const real_type_1d_view_type number_conc_at_i =
+    Kokkos::subview(aero_num_conc, i, Kokkos::ALL());
+    TChem::Scratch<real_type_1d_view_type> work(member.team_scratch(level),
+                                   per_team_extent);
+    const real_type_1d_view_type constYs  = Kokkos::subview(const_tracers, i, Kokkos::ALL());
+    auto wptr = work.data();
+    auto pw = real_type_1d_view_type(wptr, per_team_extent);
+    wptr +=per_team_extent;
+    // Resolve the per-batch sentinel: -1 means track all particles.
+    // Check unallocated or -1 (default, all particles in a system)
+    const ordinal_type n_part_i =
+        (n_particles_track.span() == 0 || n_particles_track(i) < 0) 
+        ? rhs_data.amcd.nParticles : n_particles_track(i);
+    RHSType::team_invoke(member, temperature(i), pressure(i), number_conc_at_i, 
+      vals_at_i, constYs, rhs_at_i, pw, rhs_data, n_part_i);
+  }
+};
+
+
 // struct for preconditioning krylov solver attached to CVODE with Schur-complement 
 // based preconditioning matrix, P where P = (I-gamma*J)v
+template <typename RHSType>
 struct SchurPrecon {
 
   // typedefs
@@ -191,6 +189,7 @@ struct SchurPrecon {
   using ordinal_type_1d_view_type = Tines::value_type_1d_view<ordinal_type,device_type>;
   using AT = Kokkos::ArithTraits<real_type>;
   using range_type = Kokkos::pair<ordinal_type, ordinal_type>;
+  using rhs_data_type = typename RHSType::data_type;
 
   // members
   // Batched state
@@ -200,8 +199,9 @@ struct SchurPrecon {
   real_type_2d_view_type const_tracers;
   real_type_1d_view_type temperature;
   real_type_1d_view_type pressure;
-  KineticModelNCAR_ConstData<device_type> kmcd;
-  AerosolModel_ConstData<device_type> amcd;
+  //KineticModelNCAR_ConstData<device_type> kmcd;
+  //AerosolModel_ConstData<device_type> amcd;
+  rhs_data_type rhs_data;
   ordinal_type_1d_view_type n_particles_track;
 
   // Views for Jacobian blocks 
@@ -230,8 +230,7 @@ struct SchurPrecon {
               const real_type_2d_view_type& const_tracers_in,
               const real_type_1d_view_type& temperature_in,
               const real_type_1d_view_type& pressure_in,
-              const KineticModelNCAR_ConstData<device_type>& kmcd_in,
-              const AerosolModel_ConstData<device_type>& amcd_in,
+              const rhs_data_type& rhs_data_in,
               const ordinal_type_1d_view_type& n_particles_track_in,
               const real_type_3d_view_type& Jgg_in,
               const real_type_4d_view_type& Jgp_in,
@@ -248,8 +247,7 @@ struct SchurPrecon {
      const_tracers(const_tracers_in),
      temperature(temperature_in),
      pressure(pressure_in),
-     kmcd(kmcd_in),
-     amcd(amcd_in),
+     rhs_data(rhs_data_in),
      n_particles_track(n_particles_track_in),
      Jgg(Jgg_in),
      Jgp(Jgp_in),
@@ -260,11 +258,9 @@ struct SchurPrecon {
      W(W_in),
      gamma(gamma_in) {
 
-      n_active_gas_species = kmcd.nSpec - kmcd.nConstSpec;
-      n_equations = problem_type::getNumberOfTimeODEs(kmcd, amcd);
-      // TODO this currently gives the # of condensible species for the SIMPOL mechanism, 
-      // should replace with general condensible species count 
-      n_condensible_gas_species = amcd.nSimpol_tran; 
+      n_equations = problem_type::getNumberOfTimeODEs(rhs_data.kmcd, rhs_data.amcd);
+      n_active_gas_species = RHSType::getNumberActiveGases(rhs_data.kmcd);
+      n_condensible_gas_species = RHSType::getNumberCondensibleGases(rhs_data.amcd);
 
      }
 
@@ -278,7 +274,7 @@ struct SchurPrecon {
 
     // [ regular rhs, just gas work | y_perturb | f_perturb | f_gasonly | aero_f | 
     //   aero_f_perturb | gas_f | gas_f_perturb]
-    gas_rhs_work_size = TChem::Impl::Aerosol_RHS<real_type, device_type>::getWorkSpaceSize(kmcd, amcd);
+    gas_rhs_work_size = RHSType::getWorkSpaceSize(rhs_data);
     y_perturb_size = n_equations;
     f_perturb_size = n_equations; 
     f_gasonly_size = n_active_gas_species;
@@ -286,9 +282,9 @@ struct SchurPrecon {
     aero_f_perturb_size = n_equations; 
     // TODO if we can ensure simpol gas species all ordered below index n_condensible_gas_species,
     // these gas_f views could have size amcd.nParticles*n_condensible_gas_species
-    gas_f_size_dim1 = amcd.nParticles; 
+    gas_f_size_dim1 = rhs_data.amcd.nParticles; 
     gas_f_size_dim2 = n_active_gas_species; 
-    gas_f_perturb_size_dim1 = amcd.nParticles;
+    gas_f_perturb_size_dim1 = rhs_data.amcd.nParticles;
     gas_f_perturb_size_dim2 = n_active_gas_species;
 
     // sum up the total workspace size
@@ -303,6 +299,8 @@ struct SchurPrecon {
   KOKKOS_INLINE_FUNCTION
   void team_setup(const MemberType &member, real_type_1d_view_type ewt_isys,
      sunbooleantype jok) const {
+
+    const auto& amcd = rhs_data.amcd;
 
     const ordinal_type i_sys = member.league_rank();
 
@@ -371,16 +369,16 @@ struct SchurPrecon {
         });
 
       // fill unperturbed RHS for per particle contrib to gas tendencies
-      TChem::Impl::Aerosol_RHS<real_type, device_type>::team_invoke_per_particle_gas_contrib(
+      RHSType::team_invoke_per_particle_gas_contrib(
         member, temperature_isys, pressure_isys, aero_num_conc_isys, vals_isys, aero_f, gas_f, 
-        amcd, n_part_isys
+        rhs_data, n_part_isys
       );
       member.team_barrier();
 
       // fill unperturbed gas-only RHS
-      TChem::Impl::Aerosol_RHS<real_type, device_type>::team_invoke_gas(
+      RHSType::team_invoke_gas(
         member, temperature_isys, pressure_isys, aero_num_conc_isys, vals_isys, constYs,
-        f_gasonly, gas_rhs_work, kmcd, amcd, n_part_isys
+        f_gasonly, gas_rhs_work, rhs_data, n_part_isys
       );
       member.team_barrier();
 
@@ -399,9 +397,9 @@ struct SchurPrecon {
 
           if (gas_sp_idx < n_condensible_gas_species){
             // call regular rhs function with y_perturb
-            TChem::Impl::Aerosol_RHS<real_type, device_type>::team_invoke( 
+            RHSType::team_invoke( 
               member, temperature_isys, pressure_isys, aero_num_conc_isys, y_perturb, constYs, 
-              f_perturb, gas_rhs_work, kmcd, amcd, n_part_isys);
+              f_perturb, gas_rhs_work, rhs_data, n_part_isys);
             member.team_barrier();
 
             // fill Jpg_isys (per-particle) blocks for column gas_sp_idx
@@ -422,9 +420,9 @@ struct SchurPrecon {
             
           } else {
             // call gas-only rhs function with y_perturb
-            TChem::Impl::Aerosol_RHS<real_type, device_type>::team_invoke_gas( 
+            RHSType::team_invoke_gas( 
               member, temperature_isys, pressure_isys, aero_num_conc_isys, y_perturb, constYs, 
-              f_perturb, gas_rhs_work, kmcd, amcd, n_part_isys);
+              f_perturb, gas_rhs_work, rhs_data, n_part_isys);
             member.team_barrier();
 
             // Difference quotient calculations
@@ -461,9 +459,9 @@ struct SchurPrecon {
           member.team_barrier(); // need to fill perturbed state before calling RHS
 
           // pass perturbed state to modified RHS function, fmod(y_perturb)
-          TChem::Impl::Aerosol_RHS<real_type, device_type>::team_invoke_per_particle_gas_contrib(
-            member, temperature_isys, pressure_isys, aero_num_conc_isys, y_perturb, aero_f_perturb, gas_f_perturb, 
-            amcd, n_part_isys
+          RHSType::team_invoke_per_particle_gas_contrib(
+            member, temperature_isys, pressure_isys, aero_num_conc_isys, y_perturb, 
+            aero_f_perturb, gas_f_perturb, rhs_data, n_part_isys
           );
           member.team_barrier();
 
@@ -622,6 +620,8 @@ struct SchurPrecon {
   KOKKOS_INLINE_FUNCTION
   void team_solve(const MemberType &member, real_type_1d_view_type x) const {
 
+    const auto& amcd = rhs_data.amcd;
+
     // Solve the preconditioned system Px = b for x
     // Input linear system rhs b to x; return solution in place
 
@@ -735,19 +735,221 @@ struct AerosolChemistry_CVODE_K
   using MatType   = sundials::kokkos::DenseMatrix<exec_space>;
 
   // User-supplied functions called by CVODE
+  template <typename RHSType>
   static int f(sunrealtype t, N_Vector y, N_Vector ydot, void* user_data);
 
+  // SIMPOL only: computes the Jacobian through AerosolChemistry_Problem, which
+  // calls Impl::MultiphaseRHS_SIMPOL internally
   static int Jac(sunrealtype t, N_Vector y, N_Vector fy, SUNMatrix J,
                  void* user_data, N_Vector tmp1, N_Vector tmp2, N_Vector tmp3);
   
+  template <typename RHSType>
   static int schur_psetup(sunrealtype t, N_Vector y, N_Vector fy, sunbooleantype jok,
                     sunbooleantype* jcurPtr, sunrealtype gamma, void* user_data);
 
+  template <typename RHSType>
   static int schur_psolve(sunrealtype t, N_Vector y, N_Vector fy, N_Vector r, 
                     N_Vector z, sunrealtype gamma, sunrealtype delta, int lr, 
                     void* user_data);
 
 };
+
+// Right hand side function dy/dt = f(t,y)
+template <typename RHSType>
+int AerosolChemistry_CVODE_K::f(sunrealtype t, N_Vector y, N_Vector ydot, void* user_data)
+{
+  auto udata = static_cast<UserData*>(user_data);
+
+  const auto n_systems  = udata->n_systems;
+  const auto policy = udata->policy;
+  const auto system_size = udata->system_size;
+  const auto aero_num_conc = udata->aero_num_conc;
+  const auto temperature= udata->temperature;
+  const auto pressure= udata->pressure;
+  const auto const_tracers= udata->const_tracers;
+
+  real_type_2d_view_type vals(N_VGetDeviceArrayPointer(y), n_systems, system_size);
+  real_type_2d_view_type rhs(N_VGetDeviceArrayPointer(ydot), n_systems, system_size);
+
+  const ordinal_type level = 1;
+  using rhs_data_type = typename RHSType::data_type;
+  rhs_data_type rhs_data = RHSType::make_data(*udata);
+  const ordinal_type per_team_extent = RHSType::getWorkSpaceSize(rhs_data);
+  const std::string profile_name = "TChem::AerosolChemistry::RHS_evaluation";
+
+  const auto n_particles_track = udata->n_particles_track;
+
+  TChemAerosolChemistryRHS<RHSType> rhs_tchem(rhs, vals, aero_num_conc,
+     const_tracers, temperature, pressure, rhs_data, n_particles_track);
+
+  Kokkos::Profiling::pushRegion(profile_name);
+  Kokkos::parallel_for(profile_name, policy, rhs_tchem);
+  Kokkos::Profiling::popRegion();
+
+  udata->team_size_recommended_rhs = policy.team_size_recommended(
+    rhs_tchem, Kokkos::ParallelForTag());
+  udata->team_size_max_rhs = policy.team_size_max(
+    rhs_tchem, Kokkos::ParallelForTag());
+
+ return 0;
+}
+
+template <typename RHSType>
+int AerosolChemistry_CVODE_K::schur_psetup(sunrealtype t, N_Vector y, N_Vector fy, 
+  sunbooleantype jok, sunbooleantype* jcurPtr, sunrealtype gamma, void* user_data)
+{
+
+  auto udata = static_cast<UserData*>(user_data);
+
+  const auto n_systems  = udata->n_systems;
+  // non-const needed for policy.set_scratch_size since we need to modify the 
+  // policy scratch size (set in driver for just rhs), hence we have a local policy copy
+  auto policy = udata->policy; 
+  const auto system_size = udata->system_size;
+  const auto aero_num_conc = udata->aero_num_conc;
+  const auto temperature= udata->temperature;
+  const auto pressure= udata->pressure;
+  const auto const_tracers= udata->const_tracers;
+  const auto n_particles_track = udata->n_particles_track;
+
+  // preconditioner data structures
+  const auto Jgg = udata->Jgg;
+  const auto Jgp = udata->Jgp;
+  const auto Jpg = udata->Jpg;
+  const auto Jpp = udata->Jpp;
+  const auto D = udata->D;
+  const auto S = udata->S;
+  const auto W = udata->W;
+  const auto cvode_mem = udata->cvode_mem;
+
+  udata->gamma = gamma;
+
+  real_type_2d_view_type vals(N_VGetDeviceArrayPointer(y), n_systems, system_size);
+  real_type_2d_view_type rhs(N_VGetDeviceArrayPointer(fy), n_systems, system_size);
+
+  N_Vector ewt_nvec = N_VClone(y);
+  CVodeGetErrWeights(cvode_mem, ewt_nvec);
+  real_type_2d_view_type ewt(N_VGetDeviceArrayPointer(ewt_nvec), n_systems, system_size);
+
+  using rhs_data_type = typename RHSType::data_type;
+  rhs_data_type rhs_data = RHSType::make_data(*udata);
+  SchurPrecon<RHSType> preconditioner(rhs, vals, aero_num_conc, const_tracers, temperature, 
+    pressure, rhs_data, n_particles_track, Jgg, Jgp, Jpg, Jpp, D, S, W, gamma);
+
+  // Reserve scratch memory for state and RHS views
+  ordinal_type scratch_level = 1;
+  // [ regular rhs, just gas work | y_perturb | f_perturb | f_gasonly | aero_f | 
+  //   aero_f_perturb | gas_f | gas_f_perturb]
+  ordinal_type gas_rhs_work_size = 0;
+  ordinal_type y_perturb_size = 0; 
+  ordinal_type f_perturb_size = 0; 
+  ordinal_type f_gasonly_size = 0;
+  ordinal_type aero_f_size = 0; 
+  ordinal_type aero_f_perturb_size = 0;
+  ordinal_type gas_f_size_dim1 = 0;
+  ordinal_type gas_f_size_dim2 = 0;
+  ordinal_type gas_f_perturb_size_dim1 = 0;
+  ordinal_type gas_f_perturb_size_dim2 = 0;
+  ordinal_type team_scratch_work_size = 0; // total scratch size needed
+
+  preconditioner.getWorkSpaceSize(gas_rhs_work_size, y_perturb_size, f_perturb_size, 
+    f_gasonly_size, aero_f_size, aero_f_perturb_size, gas_f_size_dim1, gas_f_size_dim2,
+    gas_f_perturb_size_dim1, gas_f_perturb_size_dim2, team_scratch_work_size);
+
+  const size_t team_scratch_work_bytes =
+        TChem::Scratch<real_type_1d_view_type>::shmem_size(team_scratch_work_size);
+  policy.set_scratch_size(scratch_level, Kokkos::PerTeam(team_scratch_work_bytes));
+  
+  if (!jok){
+    *jcurPtr = SUNTRUE;
+  } else {
+    *jcurPtr = SUNFALSE;
+  }
+  
+  const std::string profile_name = "TChem::AerosolChemistry_CVODE_K::schur_psetup";
+  Kokkos::Profiling::pushRegion(profile_name);
+  Kokkos::parallel_for(profile_name, policy, 
+    KOKKOS_LAMBDA(const typename policy_type::member_type& member){
+
+      const ordinal_type i_sys = member.league_rank();
+      real_type_1d_view_type ewt_isys = Kokkos::subview(ewt, i_sys, Kokkos::ALL());
+
+      preconditioner.team_setup(member, ewt_isys, jok);
+
+  });
+  Kokkos::fence();
+  Kokkos::Profiling::popRegion();
+  
+
+  N_VDestroy(ewt_nvec);
+  return 0;
+
+}
+
+template <typename RHSType>
+int AerosolChemistry_CVODE_K::schur_psolve(sunrealtype t, N_Vector y, N_Vector fy, 
+  N_Vector r, N_Vector z, sunrealtype gamma, sunrealtype delta, int lr, void* user_data)
+{
+
+  auto udata = static_cast<UserData*>(user_data);
+
+  const auto n_systems  = udata->n_systems;
+  const auto policy = udata->policy;
+  const auto system_size = udata->system_size;
+  const auto aero_num_conc = udata->aero_num_conc;
+  const auto temperature= udata->temperature;
+  const auto pressure= udata->pressure;
+  const auto const_tracers= udata->const_tracers;
+  const auto n_particles_track = udata->n_particles_track;
+
+  // preconditioner data structures
+  const auto Jgg = udata->Jgg;
+  const auto Jgp = udata->Jgp;
+  const auto Jpg = udata->Jpg;
+  const auto Jpp = udata->Jpp;
+  const auto D = udata->D;
+  const auto S = udata->S;
+  const auto W = udata->W;
+  const auto gamma_setup = udata->gamma; // gamma used for setup, not current CVODE gamma
+
+  real_type_2d_view_type vals(N_VGetDeviceArrayPointer(y), n_systems, system_size);
+  real_type_2d_view_type rhs(N_VGetDeviceArrayPointer(fy), n_systems, system_size);
+  real_type_2d_view_type b(N_VGetDeviceArrayPointer(r), n_systems, system_size);
+  real_type_2d_view_type x(N_VGetDeviceArrayPointer(z), n_systems, system_size);
+
+  using rhs_data_type = typename RHSType::data_type;
+  rhs_data_type rhs_data = RHSType::make_data(*udata);
+  SchurPrecon<RHSType> preconditioner(rhs, vals, aero_num_conc, const_tracers, temperature, 
+    pressure, rhs_data, n_particles_track, Jgg, Jgp, Jpg, Jpp, D, S, W, gamma_setup);
+
+  const std::string profile_name = "TChem::AerosolChemistry_CVODE_K::schur_psolve";
+  
+  Kokkos::Profiling::pushRegion(profile_name);
+  Kokkos::parallel_for(profile_name, policy, 
+    KOKKOS_LAMBDA(const typename policy_type::member_type& member){
+
+      const ordinal_type i_sys = member.league_rank();
+      
+      // place b into x
+      Kokkos::parallel_for(Kokkos::TeamVectorRange(member, system_size), 
+        [&] (const ordinal_type& i_spec){
+          x(i_sys, i_spec) = b(i_sys, i_spec);
+      });
+      member.team_barrier();
+
+      real_type_1d_view_type x_isys = Kokkos::subview(x, i_sys, Kokkos::ALL());
+
+      // return solution in-place in x
+      preconditioner.team_solve(member, x_isys);
+
+  });
+  Kokkos::fence();
+  Kokkos::Profiling::popRegion();
+
+  return 0;
+
+}
+
 } // namespace TChem
 
 #endif

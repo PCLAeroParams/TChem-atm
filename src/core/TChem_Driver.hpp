@@ -76,6 +76,7 @@ public:
    TChem::AerosolModelData _amd;
    TChem::AerosolModel_ConstData<host_device_type> _amcd_host;
    TChem::AerosolModel_ConstData<device_type> _amcd_device;
+   std::string _multiphase_rhs_typename;
    void createAerosolModel(const std::string &aero_file);
    void createAerosolModelConstData();
    void createNumberConcentrationVector(const ordinal_type iBatch);
@@ -101,9 +102,11 @@ public:
    real_type_3d_view_device _S_device;
    real_type_4d_view_device _W_device;
    void createDeviceWorkViews();
+   template <typename RHSType> void createDeviceWorkViewsImpl();
 
    // Integrate a single time step
    void doTimestep(const double del_t);
+   template <typename RHSType> void doTimestepImpl(const double del_t);
 
    // Time integration information
    ordinal_type _linear_solver; // Linear solver attached to CVODE

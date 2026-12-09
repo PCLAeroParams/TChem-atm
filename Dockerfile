@@ -1,13 +1,5 @@
 FROM ubuntu:22.04
 
-ARG BUILD_TYPE=RELEASE
-ARG SACADO=ON
-ARG COVERAGE=OFF
-ARG PARALLEL_JOBS=2
-RUN echo "BUILD TYPE:" ${BUILD_TYPE}
-RUN echo "SACADO:" ${SACADO}
-RUN echo "COVERAGE:" ${COVERAGE}
-
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         autoconf \
@@ -27,7 +19,11 @@ RUN apt-get update \
 
 RUN pip install numpy h5py
 
-COPY . /tchem_dir/
+ARG BUILD_TYPE=RELEASE
+ARG PARALLEL_JOBS=2
+RUN echo "BUILD TYPE:" ${BUILD_TYPE}
+
+COPY external /tchem_dir/external
 
 RUN cmake -S /tchem_dir/external/Tines/ext/kokkos -B /build/kokkos_build \
           -DCMAKE_INSTALL_PREFIX="/install/kokkos_install" \
@@ -132,6 +128,12 @@ RUN make -j${PARALLEL_JOBS} \
     && make install \
     && rm -rf /build/tines_build
 
+ARG SACADO=ON
+ARG COVERAGE=OFF
+RUN echo "SACADO:" ${SACADO}
+RUN echo "COVERAGE:" ${COVERAGE}
+
+COPY . /tchem_dir/
 
 RUN cmake -S /tchem_dir/src -B /tchem_build \
           -DCMAKE_INSTALL_PREFIX=/tchem_install \

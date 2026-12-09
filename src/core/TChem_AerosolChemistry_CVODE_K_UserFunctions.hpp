@@ -27,6 +27,7 @@ Sandia National Laboratories, New Mexico/Livermore, NM/CA, USA
 #include "TChem_KineticModelData.hpp"
 #include "TChem_Impl_AerosolChemistry.hpp"
 #include "TChem_Impl_Aerosol_RHS.hpp"
+#include "TChem_Impl_MOSAIC_ModelData.hpp"
 #include <cstdio>
 #include <cvode/cvode.h>
 #include <memory>
@@ -71,10 +72,25 @@ struct UserData
   ordinal_type team_size_max_rhs{-1};
   ordinal_type team_size_max_jac{-1};
 
-  TChem::KineticModelNCAR_ConstData<device_type> kmcd;
-  TChem::AerosolModel_ConstData<device_type> amcd;
   // Per-batch number of particles for RHS eval (length nBatch; entry -1 = all)
   ordinal_type_1d_view_type n_particles_track;
+
+  // ---- Right-hand side data structures ----
+  // TODO could replace with generic, templated model_data and step_data types
+
+  // Model data
+  TChem::KineticModelNCAR_ConstData<device_type> kmcd;
+  TChem::AerosolModel_ConstData<device_type> amcd;
+  TChem::Impl::MosaicModelData<device_type>* mosaic_model_data = nullptr;
+
+  // Integration step data (currently only MOSAIC)
+  real_type_3d_view_type mosaic_kel;         // dim(n_systems, n_particles, n_condensible_gases)
+  real_type_3d_view_type mosaic_kg;          // dim(n_systems, n_particles, n_condensible_gases)
+  real_type_2d_view_type mosaic_aH2O_a;      // dim(n_systems, n_particles)
+  real_type_2d_view_type mosaic_Keq_ll;      // dim(n_systems, n_ll_rxns=3) 
+  real_type_2d_view_type mosaic_Keq_gl;      // dim(n_systems, n_gl_rxns=4)
+  real_type_3d_view_type mosaic_log_gamZ;    // dim(n_systems, nelectrolyte, nelectrolyte)
+  real_type_2d_view_type mosaic_XT_monitor;  // dim(n_systems, n_particles)
 
   // ---- Preconditioner data structures ----
 

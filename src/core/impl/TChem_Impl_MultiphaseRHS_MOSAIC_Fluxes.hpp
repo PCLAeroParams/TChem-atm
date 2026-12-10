@@ -496,7 +496,7 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
             if (i_spec <= highest_idx_modeled_gasspec) {
                 // skip over hcl
                 if (i_spec == 2){
-                    state(i_spec_tchem) = 0.0;
+                    //state(i_spec_tchem) = 0.0;
                     continue;
                 } if (i_spec > 2){
                     i_spec_tchem -= 1; // bring index down by 1 so don't need empty slot for hcl in state
@@ -546,7 +546,7 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
                 // skip over Cl
                 if (i_spec == 2){
                     ordinal_type part_spec_idx = n_active_gas_species + i_part*amcd.nSpec + i_spec_tchem;
-                    state(part_spec_idx) = 0.0;
+                    //state(part_spec_idx) = 0.0;
                     //num_conc(i_part) = 0.0;
                     continue;
                 } if (i_spec > 2){

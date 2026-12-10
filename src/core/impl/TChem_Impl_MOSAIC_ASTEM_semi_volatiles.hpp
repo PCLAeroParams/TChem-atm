@@ -3,10 +3,6 @@
 
   //--------------------------------------------------------------------
   // part of ASTEM: computes max time step for gas-aerosol integration
-  //
-  // Every thread of the team calls this routine. The loops over particles
-  // (ibin) are spread over the team, and the sums over particles are team
-  // reductions, whose results every thread receives.
   template<typename MemberType>
   KOKKOS_INLINE_FUNCTION static
   void ASTEM_calculate_dtmax(const MemberType& member,

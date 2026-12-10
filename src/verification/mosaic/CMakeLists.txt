@@ -253,8 +253,8 @@ SET(TEST_BASELINE
     form_namsa_output_ts_0
     form_nano3_output_ts_0
     degas_nh3_output_ts_0
-    degas_hcl_output_ts_0
     degas_hno3_output_ts_0
+    degas_hcl_output_ts_0
     form_hcl_output_ts_0
     form_hno3_output_ts_0
     form_msa_output_ts_0
@@ -353,8 +353,8 @@ set(ERROR_THRESHOLDS
     ${DEFAULT_TOL} # form_namsa_output_ts_0
     ${DEFAULT_TOL} # form_nano3_output_ts_0
     ${DEFAULT_TOL} # degas_nh3_output_ts_0
-    ${DEFAULT_TOL} # degas_hcl_output_ts_0
     ${DEFAULT_TOL} # degas_hno3_output_ts_0
+    ${DEFAULT_TOL} # degas_hcl_output_ts_0
     ${DEFAULT_TOL} # form_hcl_output_ts_0
     ${DEFAULT_TOL} # form_hno3_output_ts_0
     ${DEFAULT_TOL} # form_msa_output_ts_0
@@ -433,5 +433,9 @@ foreach(input tol baseline IN ZIP_LISTS TEST_LIST ERROR_THRESHOLDS TEST_BASELINE
             True 
             ${tol}
             )
+
+  # The validation reads the run's output: run it only after the run succeeds
+  SET_TESTS_PROPERTIES(run_${input} PROPERTIES FIXTURES_SETUP run_${input})
+  SET_TESTS_PROPERTIES(validate_${input} PROPERTIES FIXTURES_REQUIRED run_${input})
 
 endforeach()

@@ -102,18 +102,12 @@ struct MultiphaseRHS_MOSAIC
         const auto Keq_ll_batch = udata.mosaic_Keq_ll;
         const auto Keq_gl_batch = udata.mosaic_Keq_gl; 
         const auto log_gamZ_batch = udata.mosaic_log_gamZ;
-        //const auto XT_monitor = udata.mosaic_XT_monitor; // maybe not used?
+        const auto XT_monitor = udata.mosaic_XT_monitor;
 
         ordinal_type n_active_gas_species = getNumberActiveGases(kmcd);
         
-        // AUTO uses thread vector length of 1 
-        // NOTE: Since we are setting thread level scratch associated with each particle,
-        // that does restrict us to vector lengths of 1 otherwise particles will
-        // share the same particle-level scratch views. Since that can occcur if ever
-        // not using the default vector length of 1 with TeamVectorRange, 
-        // it may make more sense to use a TeamThreadRange for the inner-level, per-particle 
-        // parallelism to ensure each thread gets a single particle.
-        policy_type policy(TChem::exec_space(), n_systems, Kokkos::AUTO()); 
+        const ordinal_type vector_length = 1;
+        policy_type policy(TChem::exec_space(), n_systems, Kokkos::AUTO(), vector_length); 
 
         // Size the scratch work space -- need two scratch spaces, one for team level
         // scratch and another for thread (particle) level scratch
@@ -131,7 +125,7 @@ struct MultiphaseRHS_MOSAIC
         const size_t team_scratch_work_bytes = ScratchType::shmem_size(team_scratch_work_size);
 
         // ---- Thread scratch sizing ----
-        // for per-particle views local to each thread in ThreadVectorRange
+        // for per-particle views local to each thread in TeamThreadRange
         // Number of thread-level scratch views per MOSAIC dimension 
         const ordinal_type n_views_naer = 5;          // aer_solid, aer_liquid, aer_total, aer_percent, store
         const ordinal_type n_views_nelectrolyte = 12; // electrolyte_{solid,liquid,total}, epercent_{solid,liquid,total},
@@ -179,6 +173,8 @@ struct MultiphaseRHS_MOSAIC
                                                             Kokkos::ALL());
             real_type_2d_view_type log_gamZ_isys = Kokkos::subview(log_gamZ_batch, i_sys, 
                                                             Kokkos::ALL(), Kokkos::ALL());
+            real_type_1d_view_type XT_monitor_isys = Kokkos::subview(XT_monitor, i_sys, 
+                                                            Kokkos::ALL());
 
             const ordinal_type n_part_isys =
                 (n_particles_track.span() == 0 || n_particles_track(i_sys) < 0) 
@@ -242,7 +238,8 @@ struct MultiphaseRHS_MOSAIC
             }, sigma_water); 
             member.team_barrier();
 
-            Kokkos::parallel_for(Kokkos::TeamVectorRange(member, n_part_isys), [&] 
+            // NOTE: Give each **Kokkos thread** a particle
+            Kokkos::parallel_for(Kokkos::TeamThreadRange(member, n_part_isys), [&] 
             (const ordinal_type& i_part){
 
                 // particle level subviews
@@ -454,9 +451,37 @@ struct MultiphaseRHS_MOSAIC
                     Kokkos::abort("Empty aerosol particle encountered in MultiphaseRHS_MOSAIC::ComputeStepData");
                 }
 
-                MosaicType::aerosol_phase_state(...
+                MosaicType::aerosol_phase_state(mosaic_model_data,
+                                    aer_liquid, aer_solid, aer_total, // aer_liquid/aer_solid get set (MESA)
+                                    electrolyte_solid, electrolyte_liquid, electrolyte_total,
+                                    epercent_liquid, epercent_solid, epercent_total,
+                                    Keq_sl,        
+                                    Keq_ll_isys,   
+                                    log_gamZ_isys, 
+                                    MDRH_T,        
+                                    jaerosolstate, // gets set
+                                    jphase,
+                                    jhyst_leg,
+                                    aH2O_a_isys_ipart, // gets set (Kelvin-corrected)
+                                    water_a,           // gets set
+                                    mass_dry_a, vol_dry_a, mass_wet_a, vol_wet_a,
+                                    growth_factor,
+                                    jsalt_present, hsalt, phi_salt, phi_salt_old, phi_bar,
+                                    alpha_salt, sat_ratio, flux_sl,
+                                    frac_salt_solid, frac_salt_liq,
+                                    eleliquid, store,
+                                    na, nc, xeq_a, xeq_c, na_Ma, nc_Mc,
+                                    aer_percent, molalities, xmol, ma, mc_view,
+                                    log_gam, gam, activity,
+                                    tau_p, tau_d,
+                                    electrolyte_sum_solid, electrolyte_sum_liq, aer_sum,
+                                    kelvin,
                                     kel, // gets set
-                                    ...);
+                                    num_a,
+                                    sigma_soln, DpmV, volume_a, water_a_up,
+                                    sigma_water,
+                                    T_K,
+                                    RH_pc);
                 if (jaerosolstate != mosaic_model_data.all_liquid) {
                     Kokkos::abort("Non-liquid aerosol particle encountered in MultiphaseRHS_MOSAIC::ComputeStepData");
                 }
@@ -481,6 +506,14 @@ struct MultiphaseRHS_MOSAIC
                                         area_dry_a, area_wet_a
                                         );
 
+                // Set XT_monitor by calculating sulfate ratio on aer_liquid
+                // particles can be on either side of the sulfate ratio, but, 
+                // throughout integration, they need to remain on whatever side 
+                // is determined via this pre-integration XT calculation.
+                real_type XT;
+                MosaicType::calculate_XT(mosaic_model_data, aer_liquid, XT);
+                XT_monitor_isys(i_part) = XT;
+
                 // copy kelvin and mass transfer coefficient values for semivolatile species
                 // from thread-level particle views to integration step views
                 for (int j = 0; j < 4; j++){ 
@@ -488,10 +521,17 @@ struct MultiphaseRHS_MOSAIC
                     kg_isys_ipart(j) = kg(j);
                 }
 
-                // TODO update gas state from per-particle gas adjustment (keep or drop adjustment)?
+                // Update gas state from per-particle gas adjustment:
+                // calc change in gas state relative to system level reference gas view
+                // Kokkos atomic to apply update to a new gas buffer
+                // convert mosaic aer_total to tchem and apply to the y state entry for i_part
+                // (no atomic needed for particle since each thread writes to a different particle)
+                
     
             }); // parallel_for particles
             member.team_barrier();
+
+            // kokkos single (per team) update system y with unit-converted gas state
 
         }); // parallel_for systems
 

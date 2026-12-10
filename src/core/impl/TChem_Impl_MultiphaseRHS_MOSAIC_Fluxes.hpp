@@ -257,13 +257,15 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
             real_type electrolyte_sum;// UNUSED
             real_type electrolyte_sum_liq;
             real_type aer_sum;
-            //real_type XT;
             real_type jaerosolstate;
             real_type jphase;
             real_type jhyst_leg = mosaic_model_data.jhyst_up; // TODO set off YAML 
             real_type water_a;
             real_type gam_ratio;
             //real_type aH2O_a = system_step_data.aH2O_a_isys(i_part);
+                                    
+            // Sulfate ratio determined in computeStepData
+            real_type input_XT = XT;
 
             MOSAIC<ValueType, DeviceType>::ions_to_electrolytes(
                          mosaic_model_data, 
@@ -286,12 +288,23 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
                          epercent_liquid, // out, work
                          aer_sum, // out, work
                          aer_percent, // out, work
-                         XT // out, work (although diagnose regime off this)
+                         XT // out, work (although use in diagnostic check below to ensure sulfate regime remains fixed)
             );
 
-            // check XT? require that each particle stays
-            // on one side of the ratio over the whole integration step to avoid
-            // discontinuties in RHS and Jacobian-free linear solver difference quotient
+            // Sulfate ratio check: 
+            // We have to require that each particle stays on one side of the ratio 
+            // over the whole integration step to avoid discontinuties in RHS and 
+            // Jacobian-free linear solver difference quotient
+            if (XT < 2.0) { // sulfate rich
+                if (XT_input >= 2.0) {
+                    Kokkos::error("Sulfate regime switched from sulfate poor to sulfate rich");
+                }
+            } 
+            else { // sulfate poor (XT >= 2)
+                if (XT_input < 2.0) {
+                    Kokkos::error("Sulfate regime switched from sulfate rich to sulfate poor");
+                }
+            }
             
             MOSAIC<ValueType, DeviceType>::compute_activities(
                        mosaic_model_data, 

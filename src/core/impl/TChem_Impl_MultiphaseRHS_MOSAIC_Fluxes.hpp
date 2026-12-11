@@ -101,7 +101,7 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
         w_ptr += naer;
 
         // zero the flux views
-        real_type n_iterations = naer > ngas_volatile ? naer : ngas_volatile;
+        ordinal_type n_iterations = naer > ngas_volatile ? naer : ngas_volatile;
         for (int j = 0; j < n_iterations; j++) {
             if (j < naer){
                 particle_flux(j) = 0.0;        
@@ -160,7 +160,6 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
                 i_spec_tchem -= 1; // bring index down by 1 so don't need empty slot for Cl in state
                 // note that i_spec_mosaic doesnt change to ensure proper indexing with mosaic views
             }
-            // write in place to avoid additional scratch view for output
             ordinal_type part_spec_idx = n_active_gas_species + i_part*amcd.nSpec + i_spec_tchem;
             omega(part_spec_idx) = particle_flux(i_spec_mosaic);
         }
@@ -528,7 +527,7 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
         // const ordinal_type ihno3_g  = 1;  // ioa
         // const ordinal_type ihcl_g   = 2;  // ioa
         // const ordinal_type inh3_g   = 3;  // ioa
-        // NOTE: Pretty sure p needs to be in Pa and t in K to be consistent with RUNIV units (J/(mol K))
+        // NOTE: Pretty sure p needs to be in Pa and t in K to be consistent with RUNIV units (J/(mol K)) [maybe make this clear in the argument names?]
         value_type air_num_conc = p / (RUNIV*t); // P / (RT), # mol air m^-3
         value_type ppm_mol_ratio = 1.0e-6; // 1 ppm = 1e-6 mol gas X / 1 mol air
         ordinal_type highest_idx_modeled_gasspec = 3;
@@ -592,6 +591,8 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
                 }
                 value_type MW_ispec_tchem = amcd.molecular_weights(i_spec_tchem);
                 ordinal_type part_spec_idx = n_active_gas_species + i_part*amcd.nSpec + i_spec_tchem;
+                // assign all aerosol species to liquid 
+                // **assumes that particle jaerosolstate==mosaic_model_data.all_liquid always**
                 aer_liquid(i_spec_mosaic) = state(part_spec_idx)*num_conc(i_part)*(1/MW_ispec_tchem)*MOL_TO_NMOL;
                 aer_solid(i_spec_mosaic) = 0.0;
             }
@@ -614,6 +615,7 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
         // const ordinal_type ihno3_g  = 1;  // ioa
         // const ordinal_type ihcl_g   = 2;  // ioa
         // const ordinal_type inh3_g   = 3;  // ioa
+        // NOTE: Pretty sure p needs to be in Pa and t in K to be consistent with RUNIV units (J/(mol K)) [maybe make this clear in the argument names?]
         value_type air_num_conc = p / (RUNIV*t); // P / (RT), # mol air m^-3
         value_type ppm_mol_ratio = 1.0e-6; // 1 ppm = 1e-6 mol gas X / 1 mol air
         ordinal_type highest_idx_modeled_gasspec = 3;
@@ -639,10 +641,9 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
         }
     }
 
-    // TODO not sure if this function would actually get used, writing it just in case 
     KOKKOS_INLINE_FUNCTION static
     void mosaic_to_tchem_particles(const ordinal_type& i_part,
-                                const real_type_1d_view_type& aer_liquid,
+                                const real_type_1d_view_type& aer_liquid, // TODO just pass in aer_total since thats how this is getting used in computeStepData?
                                 const real_type_1d_view_type& aer_solid,
                                 const real_type_1d_view_type& state,
                                 const real_type_1d_view_type& num_conc,

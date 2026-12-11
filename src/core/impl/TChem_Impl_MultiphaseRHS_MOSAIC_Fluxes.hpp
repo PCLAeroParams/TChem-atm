@@ -24,9 +24,6 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
     using real_type = scalar_type;
     using real_type_1d_view_type = Tines::value_type_1d_view<real_type,device_type>;
     using real_type_2d_view_type = Tines::value_type_2d_view<real_type,device_type>;
-    //using real_type_3d_view_type = Tines::value_type_3d_view<real_type,device_type>;
-    //using ordinal_type_1d_view_type = Tines::value_type_1d_view<ordinal_type,device_type>;
-    //using const_real_type_1d_view_type = Tines::value_type_1d_view<const real_type,device_type>;
     using aerosol_model_data_type = AerosolModel_ConstData<device_type>;
     using kinetic_model_data_type = KineticModelNCAR_ConstData<device_type>;
 
@@ -180,8 +177,8 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
                     const real_type& p,
                     const real_type_1d_view_type& num_conc,
                     const real_type_1d_view_type& state,
-                    const value_type_1d_view_type& particle_tendency,
-                    const value_type_2d_view_type& gas_tendency_contrib,
+                    const real_type_1d_view_type& particle_tendency,
+                    const real_type_2d_view_type& gas_tendency_contrib,
                     const real_type_1d_view_type& gas,
                     const real_type_1d_view_type& work,
                     const ordinal_type& n_active_gas_species, // just passing this in right now to avoid circular import if calculating # active gas species inside flux team invoke via RHSType::getNumberActiveGases 
@@ -222,7 +219,7 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
         w_ptr += naer;
 
         // zero the flux views
-        real_type n_iterations = naer > ngas_volatile ? naer : ngas_volatile;
+        ordinal_type n_iterations = naer > ngas_volatile ? naer : ngas_volatile;
         for (int j = 0; j < n_iterations; j++) {
             if (j < naer){
                 particle_flux(j) = 0.0;        
@@ -376,7 +373,7 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
             real_type jhyst_leg = mosaic_model_data.jhyst_up; // TODO set off YAML 
                                     
             // Zero electrolyte arrays
-            for (i = 0; i < nelectrolyte; i++) {
+            for (int i = 0; i < nelectrolyte; i++) {
                 electrolyte_solid(i) = 0.0;
                 electrolyte_liquid(i) = 0.0;
             }
@@ -446,7 +443,7 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
 
             // check phase (0=no_zerosol, 1=all_solid, 2=all_liquid; 3=mixed; expect **always** liquid)
             if (jaerosolstate != mosaic_model_data.all_liquid) {
-                Kokkos::error("Particle phase no longer all liquid");
+                Kokkos::abort("Particle phase no longer all liquid");
             }
 
             // ---------- compute fluxes for H2SO4, HNO3, and NH3 --------------
@@ -519,7 +516,7 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
     void tchem_to_mosaic_gases(const real_type& p, const real_type& t, 
                             const real_type_1d_view_type& state,    // at system i
                             const real_type_1d_view_type& gas_mosaic,
-                            const MosaicModelData<DeviceType>& mosaic_model_data,) {
+                            const MosaicModelData<DeviceType>& mosaic_model_data) {
         // Fill gas_mosaic with gas values in nmol m^-3
         // Mosaic aerosol species ordering,
         // TChem_Impl_MOSAIC_ModelData.hpp:30-33):
@@ -576,7 +573,7 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
         // species in the MOSAIC YAML (so amcd.nSpec = 3) we map onto the right species in 
         // state.
         ordinal_type highest_idx_modeled_aerspec = 3;
-        for (int i_spec = 0; i_spec < naer; i_spec++){
+        for (int i_spec = 0; i_spec < mosaic_model_data.naer; i_spec++){
             ordinal_type i_spec_tchem = i_spec;
             ordinal_type i_spec_mosaic = i_spec;
             if (i_spec <= highest_idx_modeled_aerspec) {
@@ -671,7 +668,7 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
             if (i_spec <= highest_idx_modeled_aerspec) {
                 // skip over Cl
                 if (i_spec == 2){
-                    ordinal_type part_spec_idx = n_active_gas_species + i_part*amcd.nSpec + i_spec_tchem;
+                    //ordinal_type part_spec_idx = n_active_gas_species + i_part*amcd.nSpec + i_spec_tchem;
                     //state(part_spec_idx) = 0.0;
                     //num_conc(i_part) = 0.0;
                     continue;

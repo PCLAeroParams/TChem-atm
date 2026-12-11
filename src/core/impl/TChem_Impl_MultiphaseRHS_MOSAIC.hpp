@@ -120,8 +120,11 @@ struct MultiphaseRHS_MOSAIC
         ordinal_type Po_soa_size = mosaic_model_data.ngas_volatile;
         ordinal_type sat_soa_size = mosaic_model_data.ngas_volatile;
         ordinal_type MDRH_T_size = 63; // MOSAIC_Util.hpp:113
+        ordinal_type gas_isys_size = mosaic_model_data.ngas_volatile;
+
         ordinal_type team_scratch_work_size = Keq_sg_size + Keq_sl_size +
-                                              Po_soa_size + sat_soa_size + MDRH_T_size;
+                                              Po_soa_size + sat_soa_size + 
+                                              MDRH_T_size + gas_isys_size;
         const size_t team_scratch_work_bytes = ScratchType::shmem_size(team_scratch_work_size);
 
         // ---- Thread scratch sizing ----
@@ -202,6 +205,8 @@ struct MultiphaseRHS_MOSAIC
             team_wptr += sat_soa_size;
             auto MDRH_T = real_type_1d_view_type(team_wptr, MDRH_T_size);
             team_wptr += MDRH_T_size;
+            auto gas_isys = real_type_1d_view_type(team_wptr, ngas_volatile);
+            team_wptr += ngas_volatile;
 
             real_type Kp_nh3;
             real_type Kp_nh4no3;
@@ -237,6 +242,11 @@ struct MultiphaseRHS_MOSAIC
                                                             Kp_nh4cl_0); 
             }, sigma_water); 
             member.team_barrier();
+
+            // convert TChem gas (ppm) units to MOSAIC (nmol/m^3) and fill system-level
+            // gas view
+            AeroRHSFluxType::tchem_to_mosaic_gases(P_Pa, T_K, y_isys, gas_isys, 
+                                        mosaic_model_data);
 
             // NOTE: Give each **Kokkos thread** a particle
             Kokkos::parallel_for(Kokkos::TeamThreadRange(member, n_part_isys), [&] 
@@ -301,7 +311,7 @@ struct MultiphaseRHS_MOSAIC
                 thread_wptr += nelectrolyte;
 
                 // volatile gases dim(ngas_volatile)
-                auto gas = real_type_1d_view_type(thread_wptr, ngas_volatile);
+                auto gas_ipart = real_type_1d_view_type(thread_wptr, ngas_volatile);
                 thread_wptr += ngas_volatile;
                 auto total_species = real_type_1d_view_type(thread_wptr, ngas_volatile);
                 thread_wptr += ngas_volatile;
@@ -388,21 +398,28 @@ struct MultiphaseRHS_MOSAIC
                 real_type jphase; 
                 real_type jhyst_leg = mosaic_model_data.jhyst_up; // TODO set from YAML
 
-                // initialize aerosol and gas scratch views with zero 
+                // initialize aerosol and gas scratch views
                 real_type n_iterations = naer > ngas_volatile ? naer : ngas_volatile;
                 for (int j = 0; j < n_iterations; j++) {
+                    // Set aerosol views initially at zero (aer_total filled in 
+                    // unit conversion, solid/liquid filled via aerosol_phase_state 
+                    // MESA phase split)
                     if (j < naer){
                         aer_total(j) = 0.0;
                         aer_solid(j) = 0.0;
                         aer_liquid(j) = 0.0;
                     }
+                    // Set a particle-level scratch for gas concentration off system-level
+                    // view (need two separate copies bc gas_ipart gets modified in call 
+                    // to conform_electrolytes and later need to pass the particle-level 
+                    // adjustment to gas state to the system gas view)
                     if (j < ngas_volatile) {
-                        gas(j) = 0.0;
+                        gas_ipart(j) = gas_isys(j); // fill w/ gas conc in MOSAIC units
                     }
                 }
 
-                // convert TChem aerosol (kg/particle) and gas (ppm) units to MOSAIC 
-                // (nmol/m^3 for both) and fill aerosol (aer_total) and gas views (gas)
+                // convert TChem aerosol (kg/particle) units to MOSAIC (nmol/m^3) 
+                // and fill aerosol (aer_total)
                 AeroRHSFluxType::tchem_to_mosaic_particles(i_part, y_isys, 
                                         num_conc_isys, aer_total, 
                 // TODO Im not crazy about having aer_solid in this call signature 
@@ -411,8 +428,7 @@ struct MultiphaseRHS_MOSAIC
                 // call, we just work with the solid and liquid arrays (and assume all liquid)
                                         aer_solid, amcd, mosaic_model_data, 
                                         n_active_gas_species); 
-                AeroRHSFluxType::tchem_to_mosaic_gases(P_Pa, T_K, y_isys, gas, 
-                                        mosaic_model_data);
+                
                 
                 MosaicType::check_aerosol_mass(mosaic_model_data, 
                                                aer_total, 
@@ -523,7 +539,12 @@ struct MultiphaseRHS_MOSAIC
 
                 // Update gas state from per-particle gas adjustment:
                 // calc change in gas state relative to system level reference gas view
-                // Kokkos atomic to apply update to a new gas buffer
+                for (int i_gas = 0; i_gas < ngas_volatile; i_gas++){
+                    // if gas_ipart > gas_isys, species partitioned to gas; add to system gas conc
+                    // if gas_ipart < gas_isys, species partitioned to aer; subtract from system gas conc
+                    Kokkos::atomic_add(&gas_isys(i_gas), gas_ipart(i_gas) - gas_isys(i_gas))
+                }
+
                 // convert mosaic aer_total to tchem and apply to the y state entry for i_part
                 // (no atomic needed for particle since each thread writes to a different particle)
                 
@@ -531,7 +552,10 @@ struct MultiphaseRHS_MOSAIC
             }); // parallel_for particles
             member.team_barrier();
 
-            // kokkos single (per team) update system y with unit-converted gas state
+            // One Kokkos thread updates system y with unit-converted gas state
+            Kokkos::single(Kokkos::PerTeam(member), [&]() {
+                mosaic_to_tchem_gases(P_Pa, T_K, gas_isys, y_isys, mosaic_model_data);
+            });
 
         }); // parallel_for systems
 

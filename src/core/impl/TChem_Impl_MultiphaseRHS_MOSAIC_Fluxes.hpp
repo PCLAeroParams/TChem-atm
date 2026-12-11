@@ -60,7 +60,6 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
                     const real_type& p,
                     const real_type_1d_view_type& num_conc,
                     const real_type_1d_view_type& state,
-                    const real_type_1d_view_type& const_X,
                     const real_type_1d_view_type& omega,
                     const real_type_1d_view_type& gas,
                     const real_type_1d_view_type& work,
@@ -73,12 +72,11 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
                     const MosaicModelData<DeviceType>& mosaic_model_data,
                     const real_type_1d_view_type& kel,
                     const real_type_1d_view_type& kg,
-                    real_type& aH2O_a,
                     const real_type_1d_view_type& Keq_ll,
                     const real_type_1d_view_type& Keq_gl,
                     const real_type_2d_view_type& log_gamZ,
-                    real_type& XT,
-                    const ordinal_type n_particles_rhs)
+                    real_type& aH2O_a,
+                    real_type& XT)
     {
         
         // scratch for aer_liquid, aer_solid, gas

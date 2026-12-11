@@ -640,9 +640,10 @@ struct MultiphaseRHS_MOSAIC
         ordinal_type part_work_size = AeroRHSFluxType::getWorkSpaceSize(rhs_data.mosaic_model_data);
 
         // 1. update RHS of gas species
-        using reaction_rates_gas = TChem::Impl::ReactionRatesAerosol<real_type, device_type>;
-        reaction_rates_gas::team_invoke(member, t, p, state, const_X, omega, work, rhs_data.kmcd);
+        GasRHSFluxType::team_invoke(member, t, p, state, const_X, omega, work, rhs_data.kmcd);
 
+        // 2. update RHS of gas and aerosol species (only for tracked particles)
+        
         // carve out work for gas view in flux calculation, shared by each particle
         const ordinal_type ngas_volatile = rhs_data.mosaic_model_data.ngas_volatile;
         auto temp_ptr = (real_type*)work.data();
@@ -655,7 +656,6 @@ struct MultiphaseRHS_MOSAIC
 
         ordinal_type n_active_gas_species = getNumberActiveGases(rhs_data.kmcd);
 
-        // 2. update RHS of gas and aerosol species (only for tracked particles)
         Kokkos::parallel_for(Kokkos::TeamVectorRange(member, n_particles_rhs),
         [&](const ordinal_type& i_part) {
             
@@ -676,7 +676,6 @@ struct MultiphaseRHS_MOSAIC
                                         p,
                                         number_conc,
                                         state,
-                                        const_X,
                                         omega,
                                         gas_mosaic, 
                                         particle_work,
@@ -686,19 +685,146 @@ struct MultiphaseRHS_MOSAIC
                                         rhs_data.mosaic_model_data,
                                         kel_isys_ipart, 
                                         kg_isys_ipart,
-                                        aH2O_a_isys_ipart, 
                                         Keq_ll_isys, 
                                         Keq_gl_isys,
                                         log_gamZ_isys,
-                                        XT_monitor_isys_ipart,
-                                        n_particles_rhs);
+                                        aH2O_a_isys_ipart, 
+                                        XT_monitor_isys_ipart);
         });
 
     }
 
-    //team_invoke_gas
+    template<typename MemberType>
+    KOKKOS_INLINE_FUNCTION static
+    void team_invoke_gas(const MemberType& member,
+                        const real_type& t,
+                        const real_type& p,
+                        const real_type_1d_view_type& number_conc,
+                        const real_type_1d_view_type& state,
+                        const real_type_1d_view_type& const_X,
+                        const real_type_1d_view_type& omega,
+                        const real_type_1d_view_type& work,
+                        const data_type& rhs_data,
+                        const ordinal_type n_particles_rhs
+                        )
+    {   
 
-    //team_invoke_per_particle_gas_contrib
+        // set omega(rhs) to zero
+        Kokkos::parallel_for(Kokkos::TeamVectorRange(member, omega.extent(0)),
+        [&](const ordinal_type& i) {
+            omega(i) = 0.0;
+        });
+
+        using GasRHSFluxType = TChem::Impl::ReactionRatesAerosol<real_type, device_type>;
+        
+        // Update RHS of gas species
+        GasRHSFluxType::team_invoke(member, t, p, state, const_X, omega, work, rhs_data.kmcd);
+
+    }
+
+    template<typename MemberType>
+    KOKKOS_INLINE_FUNCTION static
+    void team_invoke_per_particle_gas_contrib(
+                    const MemberType& member,
+                    const real_type& t,
+                    const real_type& p,
+                    const real_type_1d_view_type& number_conc,
+                    const real_type_1d_view_type& state,
+                    const value_type_1d_view_type& particle_tendency,
+                    const value_type_2d_view_type& gas_tendency_contrib,
+                    const real_type_1d_view_type& work,
+                    const data_type& rhs_data,
+                    const ordinal_type n_particles_rhs
+                    )
+    {   
+
+        const auto& amcd = rhs_data.amcd;
+
+        if (n_particles_rhs > amcd.nParticles) {
+            Kokkos::abort("n_particles_rhs exceeds amcd.nParticles");
+        }
+
+        ordinal_type i_sys = member.league_rank();
+
+        // subview integration step data to system level
+        real_type_2d_view_type kel_isys = Kokkos::subview(rhs_data.step_data.kel, i_sys, 
+                                                         Kokkos::ALL(), Kokkos::ALL());
+        real_type_2d_view_type kg_isys = Kokkos::subview(rhs_data.step_data.kg, i_sys, 
+                                                         Kokkos::ALL(), Kokkos::ALL());
+        real_type_1d_view_type aH2O_a_isys = Kokkos::subview(rhs_data.step_data.aH2O_a, i_sys, 
+                                                         Kokkos::ALL());
+        real_type_1d_view_type Keq_ll_isys = Kokkos::subview(rhs_data.step_data.Keq_ll, i_sys, 
+                                                         Kokkos::ALL());
+        real_type_1d_view_type Keq_gl_isys = Kokkos::subview(rhs_data.step_data.Keq_gl, i_sys, 
+                                                         Kokkos::ALL());
+        real_type_2d_view_type log_gamZ_isys = Kokkos::subview(rhs_data.step_data.log_gamZ, i_sys, 
+                                                         Kokkos::ALL(), Kokkos::ALL());
+        real_type_1d_view_type XT_monitor_isys = Kokkos::subview(rhs_data.step_data.XT_monitor, i_sys, 
+                                                         Kokkos::ALL());
+
+        // set tendency views to zero
+        Kokkos::parallel_for(Kokkos::TeamVectorRange(member, particle_tendency.extent(0)),
+        [&](const ordinal_type& i) {
+            particle_tendency(i) = 0.0;
+        });
+
+        Kokkos::parallel_for(Kokkos::TeamVectorMDRange(member, 
+            gas_tendency_contrib.extent(0), gas_tendency_contrib.extent(1)),
+            [&](const int i, const int j) {
+                gas_tendency_contrib(i, j) = 0.0;
+        });
+
+        member.team_barrier();
+
+        // I'm thinking maybe its easier to pass through the same work array that gets passed
+        // to other RHS calls, so still need to account for gas work sizing/
+        // Alternatively, could size scratch work view for just particle work in the function
+        // that calls the team invoke, but more work to implement.
+
+        using GasRHSFluxType = TChem::Impl::ReactionRatesAerosol<real_type, device_type>;
+        using AeroRHSFluxType = TChem::Impl::MultiphaseRHS_MOSAIC_Fluxes<real_type, device_type>;
+        ordinal_type gas_work_size = GasRHSFluxType::getWorkSpaceSize(rhs_data.kmcd);
+        // per-particle work size
+        ordinal_type part_work_size = AeroRHSFluxType::getWorkSpaceSize(rhs_data.mosaic_model_data);
+
+        // Update RHS of gas and aerosol species (only for tracked particles)
+        
+        // carve out work for gas view in flux calculation, shared by each particle
+        const ordinal_type ngas_volatile = rhs_data.mosaic_model_data.ngas_volatile;
+        auto temp_ptr = (real_type*)work.data();
+        temp_ptr += gas_work_size;
+        auto gas_mosaic = real_type_1d_view_type(temp_ptr, ngas_volatile);
+        
+        // convert gas species from TChem units (ppm) to MOSAIC (nmol/m^3)
+        AeroRHSFluxType::tchem_to_mosaic_gases(p, t, state, gas_mosaic, 
+                                               mosaic_model_data);
+
+        ordinal_type n_active_gas_species = getNumberActiveGases(rhs_data.kmcd);
+
+        Kokkos::parallel_for(Kokkos::TeamVectorRange(member, n_particles_rhs),
+        [&](const ordinal_type& i_part) {
+            
+            real_type_1d_view_type kel_isys_ipart = Kokkos::subview(kel_isys, i_part, Kokkos::ALL());
+            real_type_1d_view_type kg_isys_ipart = Kokkos::subview(kg_isys, i_part, Kokkos::ALL());
+            real_type aH2O_a_isys_ipart = aH2O_a_isys(i_part);
+            real_type XT_monitor_isys_ipart = XT_monitor_isys(i_part);
+
+            // To avoid race in multiple particles assigning to same memory chunk and 
+            // avoid writing to scratch for gas work, offset particle work ptr accordingly
+            auto w_ptr = (real_type*)work.data();
+            w_ptr += gas_work_size + ngas_volatile + i_part*part_work_size;
+            auto particle_work = real_type_1d_view_type(w_ptr, part_work_size);
+        
+            AeroRHSFluxType::team_invoke_per_particle_gas_contrib(
+                member, i_part, t, p, number_conc, state,
+                particle_tendency, gas_tendency_contrib, // omega for particles, gas 
+                gas_mosaic, particle_work, n_active_gas_species,
+                rhs_data.kmcd, rhs_data.amcd, rhs_data.mosaic_model_data, // model data
+                kel_isys_ipart, kg_isys_ipart, Keq_ll_isys, Keq_gl_isys, log_gamZ_isys, // work views
+                aH2O_a_isys_ipart, XT_monitor_isys_ipart); // scalars
+        });
+
+    }
 };
 
 } // namespace Impl

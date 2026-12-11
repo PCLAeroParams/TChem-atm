@@ -18,14 +18,9 @@ struct MultiphaseRHS_MOSAIC
     using scalar_type = typename ats<value_type>::scalar_type;
 
     using real_type = scalar_type;
-    //using value_type_1d_view_type = Tines::value_type_1d_view<value_type,device_type>;
-    //using value_type_2d_view_type = Tines::value_type_2d_view<value_type,device_type>;
-    //using value_type_3d_view_type = Tines::value_type_3d_view<value_type,device_type>;
     using real_type_1d_view_type = Tines::value_type_1d_view<real_type,device_type>;
     using real_type_2d_view_type = Tines::value_type_2d_view<real_type,device_type>;
     using real_type_3d_view_type = Tines::value_type_3d_view<real_type,device_type>;
-    using ordinal_type_1d_view_type = Tines::value_type_1d_view<ordinal_type,device_type>;
-    using const_real_type_1d_view_type = Tines::value_type_1d_view<const real_type,device_type>;
     using aerosol_model_data_type = AerosolModel_ConstData<device_type>;
     using kinetic_model_data_type = KineticModelNCAR_ConstData<device_type>;
 
@@ -399,7 +394,7 @@ struct MultiphaseRHS_MOSAIC
                 real_type jhyst_leg = mosaic_model_data.jhyst_up; // TODO set from YAML
 
                 // initialize aerosol and gas scratch views
-                real_type n_iterations = naer > ngas_volatile ? naer : ngas_volatile;
+                ordinal_type n_iterations = naer > ngas_volatile ? naer : ngas_volatile;
                 for (int j = 0; j < n_iterations; j++) {
                     // Set aerosol views initially at zero (aer_total filled in 
                     // unit conversion, solid/liquid filled via aerosol_phase_state 
@@ -730,8 +725,8 @@ struct MultiphaseRHS_MOSAIC
                     const real_type& p,
                     const real_type_1d_view_type& number_conc,
                     const real_type_1d_view_type& state,
-                    const value_type_1d_view_type& particle_tendency,
-                    const value_type_2d_view_type& gas_tendency_contrib,
+                    const real_type_1d_view_type& particle_tendency,
+                    const real_type_2d_view_type& gas_tendency_contrib,
                     const real_type_1d_view_type& work,
                     const data_type& rhs_data,
                     const ordinal_type n_particles_rhs

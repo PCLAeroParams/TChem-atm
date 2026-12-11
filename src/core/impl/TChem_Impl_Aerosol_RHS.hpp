@@ -200,6 +200,7 @@ struct MultiphaseRHS_SIMPOL
     const value_type_1d_view_type& state,
     const value_type_1d_view_type& particle_tendency,
     const value_type_2d_view_type& gas_tendency_contrib,
+    const real_type_1d_view_type& work, // unused
     const data_type& rhs_data,
     const ordinal_type n_particles_rhs
     )

@@ -366,7 +366,7 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
             real_type aer_sum;
             real_type water_a;
             real_type gam_ratio;
-            real_type jaerosolstate;
+            real_type jaerosolstate = mosaic_model_data.all_liquid; // assume all particles liquid
             real_type jphase;
             real_type jhyst_leg = mosaic_model_data.jhyst_up; // TODO set off YAML 
                                     
@@ -405,14 +405,20 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
             // over the whole integration step to avoid discontinuties in RHS and 
             // Jacobian-free linear solver difference quotient
             value_type XT_threshold = 1.9999;
-            if ((XT < XT_threshold) && (XT > 0.0)) { // sulfate rich (acidity caused by excess H2S04)
-                if ((XT_input >= XT_threshold) || (XT_input < 0.0)) {
-                    Kokkos::error("Sulfate regime switched from sulfate poor to sulfate rich");
+
+            // compute activities uses a threshold of 2.0 while ions_to_electrolytes uses 1.9999
+            if ((XT > XT_threshold) && (XT < 2.0)) {
+                Kokkos::abort("Inconsistent definition of sulfate ratio (1.9999 < XT < 2.0)");
+            }
+
+            if ((XT < XT_threshold) && (XT >= 0.0)) { // sulfate rich (acidity caused by excess H2S04)
+                if ((input_XT >= XT_threshold) || (input_XT < 0.0)) { // if was poor now rich
+                    Kokkos::abort("Sulfate regime switched from sulfate poor to sulfate rich");
                 }
             } 
             else { // sulfate poor (XT >= XT_threshold or < 0.0), acidity caused by HNO3 (or HCl if it were modeled)
-                if (XT_input < XT_threshold) {
-                    Kokkos::error("Sulfate regime switched from sulfate rich to sulfate poor");
+                if ((input_XT < XT_threshold) && (input_XT >= 0.0)) { // if was rich now poor
+                    Kokkos::abort("Sulfate regime switched from sulfate rich to sulfate poor");
                 }
             }
             

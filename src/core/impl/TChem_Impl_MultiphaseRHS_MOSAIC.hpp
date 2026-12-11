@@ -90,6 +90,10 @@ struct MultiphaseRHS_MOSAIC
         const auto kmcd = udata.kmcd;
         const auto n_particles_track = udata.n_particles_track;
 
+        // NOTE: kel and kg index via mosaic's aerosol indices for SO4, NO3, and NH4,
+        // however this requires including Cl since its index 2 and NH4 is index 3.
+        // this means that kel and kg have to be sized by at least n_condensible_gas_species + 1,
+        // (so they can't be sized to just n_condensible_gas_species or they will leave NH4 out!) 
         const auto mosaic_model_data = *udata.mosaic_model_data;
         const auto kel_batch = udata.mosaic_kel;    // size by mosaic_model_data.ngas_volatile
         const auto kg_batch = udata.mosaic_kg;      // size by mosaic_model_data.ngas_volatile
@@ -99,6 +103,7 @@ struct MultiphaseRHS_MOSAIC
         const auto log_gamZ_batch = udata.mosaic_log_gamZ;
         const auto XT_monitor = udata.mosaic_XT_monitor;
 
+        ordinal_type n_condensible_gas_species = getNumberCondensibleGases(amcd);
         ordinal_type n_active_gas_species = getNumberActiveGases(kmcd);
         
         const ordinal_type vector_length = 1;
@@ -119,14 +124,13 @@ struct MultiphaseRHS_MOSAIC
         // for 1d views Keq_sg, Keq_sl, Po_soa, sat_soa, MDRH_T (scalars too??)
         ordinal_type Keq_sg_size = 2; // MOSAIC_Util.hpp:50,52 (ammonium nitrate and ammonium chloride solid-gas partitioning)
         ordinal_type Keq_sl_size = mosaic_model_data.nsalt;
-        ordinal_type Po_soa_size = mosaic_model_data.ngas_volatile;
-        ordinal_type sat_soa_size = mosaic_model_data.ngas_volatile;
+        ordinal_type Po_soa_size = ngas_volatile;
+        ordinal_type sat_soa_size = ngas_volatile;
         ordinal_type MDRH_T_size = 63; // MOSAIC_Util.hpp:113
-        ordinal_type gas_isys_size = mosaic_model_data.ngas_volatile;
+        ordinal_type gas_isys_size = ngas_volatile;
 
         ordinal_type team_scratch_work_size = Keq_sg_size + Keq_sl_size +
-                                              Po_soa_size + sat_soa_size + 
-                                              MDRH_T_size + gas_isys_size;
+                                              MDRH_T_size + 4*ngas_volatile;
         const size_t team_scratch_work_bytes = ScratchType::shmem_size(team_scratch_work_size);
 
         // ---- Thread scratch sizing ----
@@ -208,7 +212,9 @@ struct MultiphaseRHS_MOSAIC
             auto MDRH_T = real_type_1d_view_type(team_wptr, MDRH_T_size);
             team_wptr += MDRH_T_size;
             auto gas_isys = real_type_1d_view_type(team_wptr, ngas_volatile);
-            team_wptr += ngas_volatile;
+            team_wptr += gas_size;
+            auto gas_buffer = real_type_1d_view_type(team_wptr, ngas_volatile);
+            team_wptr += gas_size;
 
             real_type Kp_nh3;
             real_type Kp_nh4no3;
@@ -242,13 +248,17 @@ struct MultiphaseRHS_MOSAIC
                                                             MDRH_T,
                                                             Kp_nh4no3_0,
                                                             Kp_nh4cl_0); 
+
+                // convert TChem gas (ppm) units to MOSAIC (nmol/m^3) and fill system-level
+                // gas view
+                AeroRHSFluxType::tchem_to_mosaic_gases(P_Pa, T_K, y_isys, gas_isys, 
+                                            mosaic_model_data);
+                for (int i_gas = 0; i_gas < ngas_volatile; i_gas++) {
+                    gas_buffer(i_gas) = 0.0;
+                }
+
             }, sigma_water); 
             member.team_barrier();
-
-            // convert TChem gas (ppm) units to MOSAIC (nmol/m^3) and fill system-level
-            // gas view
-            AeroRHSFluxType::tchem_to_mosaic_gases(P_Pa, T_K, y_isys, gas_isys, 
-                                        mosaic_model_data);
 
             // NOTE: Give each **Kokkos thread** a particle
             Kokkos::parallel_for(Kokkos::TeamThreadRange(member, n_part_isys), [&] 
@@ -440,7 +450,7 @@ struct MultiphaseRHS_MOSAIC
                 // which only reads aer_liquid when jp=jtotal at the XT call.
                                                 aer_total, // <--
                                                 aer_total, 
-                                                gas, // modified (particle-local)
+                                                gas_ipart, // modified (particle-local)
                                                 store, // gets set
                                                 electrolyte_total, // gets set
                                                 total_species,
@@ -527,7 +537,9 @@ struct MultiphaseRHS_MOSAIC
 
                 // copy kelvin and mass transfer coefficient values for semivolatile species
                 // from thread-level particle views to integration step views
-                for (int j = 0; j < 4; j++){ 
+                // see note about kel/kg view sizing
+                const ordinal_type highest_idx_modeled_aerspec = kel_batch.extent(2) - 1;
+                for (int j = 0; j <= highest_idx_modeled_aerspec; j++){  // loop up to inh4_a  = 3
                     kel_isys_ipart(j) = kel(j);
                     kg_isys_ipart(j) = kg(j);
                 }
@@ -537,22 +549,27 @@ struct MultiphaseRHS_MOSAIC
                 for (int i_gas = 0; i_gas < ngas_volatile; i_gas++){
                     // if gas_ipart > gas_isys, species partitioned to gas; add to system gas conc
                     // if gas_ipart < gas_isys, species partitioned to aer; subtract from system gas conc
-                    Kokkos::atomic_add(&gas_isys(i_gas), gas_ipart(i_gas) - gas_isys(i_gas))
+                    Kokkos::atomic_add(&gas_buffer(i_gas), gas_ipart(i_gas) - gas_isys(i_gas));
                 }
 
                 // convert mosaic aer_total to tchem and apply to the y state entry for i_part
-                mosaic_to_tchem_particles(i_part,
-                                          aer_total, aer_solid,
-                                          y_isys, num_conc_isys,
-                                          amcd, mosaic_model_data,
-                                          n_active_gas_species);
-            
+                AeroRHSFluxType::mosaic_to_tchem_particles(i_part,
+                                                           aer_total, aer_solid,
+                                                           y_isys, num_conc_isys,
+                                                           amcd, mosaic_model_data,
+                                                           n_active_gas_species);
+        
             }); // parallel_for particles
             member.team_barrier();
 
             // One Kokkos thread updates system y with unit-converted gas state
             Kokkos::single(Kokkos::PerTeam(member), [&]() {
-                mosaic_to_tchem_gases(P_Pa, T_K, gas_isys, y_isys, mosaic_model_data);
+
+                for (int i_gas = 0; i_gas < ngas_volatile; i_gas++){
+                    gas_isys(i_gas) += gas_buffer(i_gas);
+                }
+                AeroRHSFluxType::mosaic_to_tchem_gases(P_Pa, T_K, gas_isys, 
+                                                       y_isys, mosaic_model_data);
             });
 
         }); // parallel_for systems
@@ -579,7 +596,8 @@ struct MultiphaseRHS_MOSAIC
     ordinal_type getNumberCondensibleGases(const aerosol_model_data_type& amcd)
     {
         // TODO currently hardcoded, base off amcd ingest of MOSAIC yaml
-        ordinal_type n_condensible_gas_species = 3; // H2SO4, HNO3, NH3
+        // H2SO4, HNO3, NH3
+        ordinal_type n_condensible_gas_species = 3; 
         return n_condensible_gas_species;
     }
 
@@ -646,8 +664,11 @@ struct MultiphaseRHS_MOSAIC
         auto gas_mosaic = real_type_1d_view_type(temp_ptr, ngas_volatile);
         
         // convert gas species from TChem units (ppm) to MOSAIC (nmol/m^3)
-        AeroRHSFluxType::tchem_to_mosaic_gases(p, t, state, gas_mosaic, 
-                                               mosaic_model_data);
+        Kokkos::single(Kokkos::PerTeam(member), [&]() {
+            AeroRHSFluxType::tchem_to_mosaic_gases(p, t, state, gas_mosaic, 
+                                                rhs_data.mosaic_model_data);
+        });
+        member.barrier();
 
         ordinal_type n_active_gas_species = getNumberActiveGases(rhs_data.kmcd);
 
@@ -790,9 +811,12 @@ struct MultiphaseRHS_MOSAIC
         temp_ptr += gas_work_size;
         auto gas_mosaic = real_type_1d_view_type(temp_ptr, ngas_volatile);
         
-        // convert gas species from TChem units (ppm) to MOSAIC (nmol/m^3)
-        AeroRHSFluxType::tchem_to_mosaic_gases(p, t, state, gas_mosaic, 
-                                               mosaic_model_data);
+        Kokkos::single(Kokkos::PerTeam(member), [&]() {
+            // convert gas species from TChem units (ppm) to MOSAIC (nmol/m^3)
+            AeroRHSFluxType::tchem_to_mosaic_gases(p, t, state, gas_mosaic, 
+                                                rhs_data.mosaic_model_data);
+        });
+        member.barrier();
 
         ordinal_type n_active_gas_species = getNumberActiveGases(rhs_data.kmcd);
 

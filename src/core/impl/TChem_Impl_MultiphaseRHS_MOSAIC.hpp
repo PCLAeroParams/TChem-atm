@@ -546,9 +546,12 @@ struct MultiphaseRHS_MOSAIC
                 }
 
                 // convert mosaic aer_total to tchem and apply to the y state entry for i_part
-                // (no atomic needed for particle since each thread writes to a different particle)
-                
-    
+                mosaic_to_tchem_particles(i_part,
+                                          aer_total, aer_solid,
+                                          y_isys, num_conc_isys,
+                                          amcd, mosaic_model_data,
+                                          n_active_gas_species);
+            
             }); // parallel_for particles
             member.team_barrier();
 

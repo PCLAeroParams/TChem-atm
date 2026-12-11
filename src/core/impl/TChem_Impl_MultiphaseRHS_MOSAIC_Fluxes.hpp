@@ -174,6 +174,122 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
 
     template<typename MemberType>
     KOKKOS_INLINE_FUNCTION static
+    void team_invoke_per_particle_gas_contrib(const MemberType& member,
+                    const ordinal_type i_part,
+                    const real_type& t,
+                    const real_type& p,
+                    const real_type_1d_view_type& num_conc,
+                    const real_type_1d_view_type& state,
+                    const value_type_1d_view_type& particle_tendency,
+                    const value_type_2d_view_type& gas_tendency_contrib,
+                    const real_type_1d_view_type& gas,
+                    const real_type_1d_view_type& work,
+                    const ordinal_type& n_active_gas_species, // just passing this in right now to avoid circular import if calculating # active gas species inside flux team invoke via RHSType::getNumberActiveGases 
+                    // passing in model data and step data members rather than
+                    // the data_type itself since its easier to run the flux module
+                    // in a standalone test
+                    const kinetic_model_data_type& kmcd,
+                    const aerosol_model_data_type& amcd,
+                    const MosaicModelData<DeviceType>& mosaic_model_data,
+                    const real_type_1d_view_type& kel,
+                    const real_type_1d_view_type& kg,
+                    const real_type_1d_view_type& Keq_ll,
+                    const real_type_1d_view_type& Keq_gl,
+                    const real_type_2d_view_type& log_gamZ,
+                    real_type& aH2O_a,
+                    real_type& XT)
+    {
+        
+        // scratch for aer_liquid, aer_solid, gas
+        const ordinal_type naer = mosaic_model_data.naer;
+        const ordinal_type ngas_volatile = mosaic_model_data.ngas_volatile;
+        
+        // Views for aerosol composition at particle i
+        auto w_ptr = (real_type*)work.data();
+        auto aer_liquid = real_type_1d_view_type(w_ptr, naer);
+        w_ptr += naer;
+        auto aer_solid = real_type_1d_view_type(w_ptr, naer);
+        w_ptr += naer;
+        
+        // convert aerosol units for particle i
+        tchem_to_mosaic_particles(i_part, state, num_conc, aer_liquid, aer_solid, amcd, 
+            mosaic_model_data, n_active_gas_species);
+        
+        // Views for fluxes
+        auto gas_flux = real_type_1d_view_type(w_ptr, ngas_volatile);
+        w_ptr += ngas_volatile;
+        auto particle_flux = real_type_1d_view_type(w_ptr, naer);
+        w_ptr += naer;
+
+        // zero the flux views
+        real_type n_iterations = naer > ngas_volatile ? naer : ngas_volatile;
+        for (int j = 0; j < n_iterations; j++) {
+            if (j < naer){
+                particle_flux(j) = 0.0;        
+            }
+            if (j < ngas_volatile) {
+                gas_flux(j) = 0.0;
+            }
+        }
+        
+        // calculate fluxes
+        MultiphaseRHS_MOSAIC_Fluxes::compute_net_transfer_rate(
+            member, 
+            i_part,
+            gas,
+            aer_liquid,
+            aer_solid,
+            gas_flux,
+            particle_flux,
+            mosaic_model_data, kel, kg, Keq_ll, Keq_gl, log_gamZ, // rhs_data views
+            aH2O_a, XT, // rhs_data scalars
+            w_ptr // pass w_ptr on and carve up views inside?
+        ); 
+
+        // convert flux units MOSAIC -> TChem 
+        // gases (nmol m^-3 s^-1 -> ppm s^-1), particles (nmol m^-3 s^-1 -> kg particle^-1 s^-1)
+        // (in place to avoid needing two additional scratch views)
+        // maybe put t before p in unit conversion helpers to match ordering in other function args involving temp and press?
+        mosaic_to_tchem_gas_fluxes(p, t, gas_flux, mosaic_model_data); 
+        mosaic_to_tchem_particle_fluxes(i_part, particle_flux, num_conc, amcd,
+                                        mosaic_model_data);
+
+        // update gas tendency, **split by particle and gas species**
+        ordinal_type highest_idx_modeled_gasspec = 3;
+        for (int i_gas = 0; i_gas <= highest_idx_modeled_gasspec; i_gas++) {
+            ordinal_type i_gas_tchem = i_gas;
+            ordinal_type i_gas_mosaic = i_gas;
+
+            // Skip over HCl
+            if (i_gas == 2){
+                continue;
+            }
+            if (i_gas > 2){
+                i_gas_tchem -= 1;
+            }
+            Kokkos::atomic_add(&gas_tendency_contrib(i_part, i_gas_tchem), gas_flux(i_gas_mosaic));
+        }
+        ordinal_type highest_idx_modeled_aerspec = 3;                                    
+        for (int i_spec = 0; i_spec <= highest_idx_modeled_aerspec; i_spec++){
+            ordinal_type i_spec_tchem = i_spec;
+            ordinal_type i_spec_mosaic = i_spec;
+
+            // skip over Cl
+            if (i_spec == 2){
+                continue;
+            } if (i_spec > 2){
+                i_spec_tchem -= 1; // bring index down by 1 so don't need empty slot for Cl in state
+                // note that i_spec_mosaic doesnt change to ensure proper indexing with mosaic views
+            }
+            ordinal_type part_spec_idx = n_active_gas_species + i_part*amcd.nSpec + i_spec_tchem;
+            particle_tendency(part_spec_idx) = particle_flux(i_spec_mosaic); //thread safe without atomic
+        }
+
+    }
+
+
+    template<typename MemberType>
+    KOKKOS_INLINE_FUNCTION static
     void compute_net_transfer_rate(const MemberType& member,
                                     const ordinal_type i_part,
                                     const real_type_1d_view_type& gas,

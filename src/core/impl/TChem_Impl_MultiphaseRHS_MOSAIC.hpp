@@ -113,6 +113,13 @@ struct MultiphaseRHS_MOSAIC
         // scratch and another for thread (particle) level scratch
         ordinal_type scratch_level = 1;
 
+        const ordinal_type naer = mosaic_model_data.naer;
+        const ordinal_type nelectrolyte = mosaic_model_data.nelectrolyte;
+        const ordinal_type ngas_volatile = mosaic_model_data.ngas_volatile;
+        const ordinal_type nsalt = mosaic_model_data.nsalt;
+        const ordinal_type nanion = mosaic_model_data.nanion;
+        const ordinal_type ncation = mosaic_model_data.ncation;
+
         // ---- Team scratch sizing ----
         // for 1d views Keq_sg, Keq_sl, Po_soa, sat_soa, MDRH_T (scalars too??)
         ordinal_type Keq_sg_size = 2; // MOSAIC_Util.hpp:50,52 (ammonium nitrate and ammonium chloride solid-gas partitioning)
@@ -264,13 +271,6 @@ struct MultiphaseRHS_MOSAIC
                 // Set thread-level (per-particle) scratch views
                 ScratchType thread_work(member.thread_scratch(scratch_level), thread_scratch_work_size);
                 auto thread_wptr = thread_work.data();
-
-                const ordinal_type naer = mosaic_model_data.naer;
-                const ordinal_type nelectrolyte = mosaic_model_data.nelectrolyte;
-                const ordinal_type ngas_volatile = mosaic_model_data.ngas_volatile;
-                const ordinal_type nsalt = mosaic_model_data.nsalt;
-                const ordinal_type nanion = mosaic_model_data.nanion;
-                const ordinal_type ncation = mosaic_model_data.ncation;
 
                 // aerosol species dim(naer)
                 auto aer_solid = real_type_1d_view_type(thread_wptr, naer);

@@ -366,22 +366,20 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
             auto mc = real_type_1d_view_type(w_ptr, ncation);
             w_ptr += ncation;
 
-            // TODO zero aer_solid and electrolyte_solid since they are read before being written
-
-            // TODO copy passed XT to separate local variable for comparison against
-            // XT returned by ions_to_electrolytes
-            real_type electrolyte_sum;// UNUSED
+            real_type input_XT = XT; // Sulfate ratio determined in computeStepData
             real_type electrolyte_sum_liq;
             real_type aer_sum;
+            real_type water_a;
+            real_type gam_ratio;
             real_type jaerosolstate;
             real_type jphase;
             real_type jhyst_leg = mosaic_model_data.jhyst_up; // TODO set off YAML 
-            real_type water_a;
-            real_type gam_ratio;
-            //real_type aH2O_a = system_step_data.aH2O_a_isys(i_part);
                                     
-            // Sulfate ratio determined in computeStepData
-            real_type input_XT = XT;
+            // Zero electrolyte arrays
+            for (i = 0; i < nelectrolyte; i++) {
+                electrolyte_solid(i) = 0.0;
+                electrolyte_liquid(i) = 0.0;
+            }
 
             MOSAIC<ValueType, DeviceType>::ions_to_electrolytes(
                          mosaic_model_data, 
@@ -411,13 +409,14 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
             // We have to require that each particle stays on one side of the ratio 
             // over the whole integration step to avoid discontinuties in RHS and 
             // Jacobian-free linear solver difference quotient
-            if (XT < 2.0) { // sulfate rich
-                if (XT_input >= 2.0) {
+            value_type XT_threshold = 1.9999;
+            if ((XT < XT_threshold) && (XT > 0.0)) { // sulfate rich (acidity caused by excess H2S04)
+                if ((XT_input >= XT_threshold) || (XT_input < 0.0)) {
                     Kokkos::error("Sulfate regime switched from sulfate poor to sulfate rich");
                 }
             } 
-            else { // sulfate poor (XT >= 2)
-                if (XT_input < 2.0) {
+            else { // sulfate poor (XT >= XT_threshold or < 0.0), acidity caused by HNO3 (or HCl if it were modeled)
+                if (XT_input < XT_threshold) {
                     Kokkos::error("Sulfate regime switched from sulfate rich to sulfate poor");
                 }
             }
@@ -445,11 +444,12 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
                        gam_ratio // out, used in sfc_a calc
             );
 
-            // default all surface concentrations, driving forces, and fluxes
-            // - surface conc. get set to gas conc.
-            // - driving forces and fluxes get set to zero 
-            
-            // compute equilibrium surface concentrations for NH3, HNO3
+            // check phase (0=no_zerosol, 1=all_solid, 2=all_liquid; 3=mixed; expect **always** liquid)
+            if (jaerosolstate != mosaic_model_data.all_liquid) {
+                Kokkos::error("Particle phase no longer all liquid");
+            }
+
+            // ---------- compute fluxes for H2SO4, HNO3, and NH3 --------------
             // Ignoring CaCO3, HCl here
 
             // gas indices
@@ -468,9 +468,6 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
             // cation indices
             ordinal_type jc_nh4 = mosaic_model_data.jc_nh4;
             ordinal_type jc_h = mosaic_model_data.jc_h;
-            
-            
-            
 
             if (gas(ih2so4_g) > 1.e-14) {
                 particle_flux(iso4_a) = kg(ih2so4_g)*gas(ih2so4_g);

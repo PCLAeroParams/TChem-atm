@@ -228,6 +228,9 @@ SET(TEST_LIST
     ASTEM_dtmax_soa_input_ts_0
     ASTEM_dtmax_soa_gas_side_input_ts_0
     ASTEM_secondary_organics_input_ts_0
+    aerosol_phase_state_mixed_input_ts_0
+    MESA_estimate_eleliquid_camsa2_input_ts_0
+    ASTEM_non_volatiles_perturbed_input_ts_0
 )
 
 SET(TEST_BASELINE
@@ -336,6 +339,9 @@ SET(TEST_BASELINE
     ASTEM_dtmax_soa_output_ts_0
     ASTEM_dtmax_soa_gas_side_output_ts_0
     ASTEM_secondary_organics_output_ts_0
+    aerosol_phase_state_mixed_output_ts_0
+    MESA_estimate_eleliquid_camsa2_output_ts_0
+    ASTEM_non_volatiles_perturbed_output_ts_0
 )
 
 SET(DEFAULT_TOL 1e-8)
@@ -404,7 +410,7 @@ set(ERROR_THRESHOLDS
     ${DEFAULT_TOL} # MESA_flux_salt_output_ts_0
     ${DEFAULT_TOL} # aerosol_phase_state_output_ts_0
     ${DEFAULT_TOL} # calculate_kelvin_output_ts_0
-    ${DEFAULT_TOL} # ASTEM_non_volatiles_output_ts_0
+    1e-7 # ASTEM_non_volatiles_output_ts_0 (Skywalker writes 10 digits; the L1 norm adds kel's rounding over 22 particles to 7e-8)
     ${DEFAULT_TOL} # cubic_output_ts_0
     ${DEFAULT_TOL} # ASTEM_flux_dry_case1_output_ts_0
     ${DEFAULT_TOL} # ASTEM_flux_dry_case2_output_ts_0
@@ -445,6 +451,9 @@ set(ERROR_THRESHOLDS
     ${DEFAULT_TOL} # ASTEM_dtmax_soa_output_ts_0
     ${DEFAULT_TOL} # ASTEM_dtmax_soa_gas_side_output_ts_0
     ${DEFAULT_TOL} # ASTEM_secondary_organics_output_ts_0
+    ${DEFAULT_TOL} # aerosol_phase_state_mixed_output_ts_0
+    ${DEFAULT_TOL} # MESA_estimate_eleliquid_camsa2_output_ts_0
+    ${DEFAULT_TOL} # ASTEM_non_volatiles_perturbed_output_ts_0
 )
 
 foreach(input tol baseline IN ZIP_LISTS TEST_LIST ERROR_THRESHOLDS TEST_BASELINE)

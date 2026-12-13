@@ -111,8 +111,6 @@
                             real_type& ieqblm_ASTEM,                              // thread-private
                             real_type& isteps_ASTEM) {                            // thread-private
 
-    // local variables
-    // (MOSAIC module scalars that the flux routines set before they use them)
     real_type Keq_nh4no3 = 0.0, Keq_nh4cl = 0.0, kelvin_nh4no3 = 0.0, kelvin_nh4cl = 0.0;
     real_type Keq_nh4no3_0 = 0.0, Keq_nh4cl_0 = 0.0, phi_nh4no3_s = 0.0, phi_nh4cl_s = 0.0;
     real_type dtmax = 0.0, t_new = 0.0, t_old = 0.0, t_out = 0.0;
@@ -419,6 +417,7 @@
   // Every thread of the team calls this routine. The loops over particles
   // (ibin) are spread over the team, and the sums over particles are team
   // reductions, whose results every thread receives.
+  // part of ASTEM: computes max time step for gas-aerosol integration
   template<typename MemberType>
   KOKKOS_INLINE_FUNCTION static
   void ASTEM_calculate_dtmax(const MemberType& member,
@@ -443,7 +442,6 @@
                              const real_type_2d_view_type& h_s_i_m,            // (nbin_a, ngas_volatile)
                              real_type& dtmax) {
 
-    // local variables
     real_type h_gas, h_sub_max, h_gas_i, h_gas_l, h_gas_s, sum_kg_phi, sumflux_s;
 
     h_sub_max = 60.0; // sec

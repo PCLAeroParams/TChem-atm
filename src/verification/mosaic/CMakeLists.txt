@@ -238,6 +238,8 @@ SET(TEST_LIST
     ASTEM_perturbed_input_ts_0
     MOSAIC_dynamic_solver_input_ts_0
     MOSAIC_dynamic_solver_perturbed_input_ts_0
+    MOSAIC_BOX_input_ts_0
+    MOSAIC_BOX_perturbed_input_ts_0
 )
 
 SET(TEST_BASELINE
@@ -353,6 +355,8 @@ SET(TEST_BASELINE
     ASTEM_perturbed_output_ts_0
     MOSAIC_dynamic_solver_output_ts_0
     MOSAIC_dynamic_solver_perturbed_output_ts_0
+    MOSAIC_BOX_output_ts_0
+    MOSAIC_BOX_perturbed_output_ts_0
 )
 
 SET(DEFAULT_TOL 1e-8)
@@ -469,6 +473,8 @@ set(ERROR_THRESHOLDS
     ${DEFAULT_TOL} # ASTEM_perturbed_output_ts_0
     1e-7 # MOSAIC_dynamic_solver_output_ts_0 (Skywalker writes 10 digits; the L1 norm adds up kel's rounding over all particles, as for ASTEM)
     ${DEFAULT_TOL} # MOSAIC_dynamic_solver_perturbed_output_ts_0
+    1e-7 # MOSAIC_BOX_output_ts_0 (Skywalker writes 10 digits, as for MOSAIC_dynamic_solver; also, fn_Po uses 1/298.15 where MOSAIC uses 3.354016435e-3, a 6e-9 difference that SOA partitioning raises to about 5e-8)
+    1e-7 # MOSAIC_BOX_perturbed_output_ts_0 (the same, for its 18 particles)
 )
 
 foreach(input tol baseline IN ZIP_LISTS TEST_LIST ERROR_THRESHOLDS TEST_BASELINE)

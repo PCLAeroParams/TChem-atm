@@ -442,7 +442,6 @@
                              const real_type_2d_view_type& h_s_i_m,            // (nbin_a, ngas_volatile)
                              real_type& dtmax) {
 
-    // local variables
     real_type h_gas, h_sub_max, h_gas_i, h_gas_l, h_gas_s, sum_kg_phi, sumflux_s;
 
     h_sub_max = 60.0; // sec

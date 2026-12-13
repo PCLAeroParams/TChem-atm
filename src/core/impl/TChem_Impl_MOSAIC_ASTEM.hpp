@@ -1939,4 +1939,406 @@
     member.team_barrier();
   } // MOSAIC_dynamic_solver
 
+  //--------------------------------------------------------------------
+  // initialize_mosaic_variables: initializes all the MOSAIC variables to zero or their default values
+  //
+  // Every thread of the team calls this routine. Per-particle arrays are (nbin_a, n).
+  // (MOSAIC also zeroes mass_soluble_a, which nothing reads, and df_gas, which only
+  // MOSAIC's LSODE solver uses. Neither is ported.)
+  template<typename MemberType>
+  KOKKOS_INLINE_FUNCTION static
+  void initialize_mosaic_variables(const MemberType& member,
+                                   const MosaicModelData<DeviceType>& mosaic,
+                                   const ordinal_type& nbin_a,
+                                   const real_type_1d_view_type& gas,                // (ngas_volatile)
+                                   const real_type_1d_view_type& mass_dry_a,         // (nbin_a)
+                                   const real_type_2d_view_type& electrolyte_solid,  // (nbin_a, nelectrolyte)
+                                   const real_type_2d_view_type& electrolyte_liquid, // (nbin_a, nelectrolyte)
+                                   const real_type_2d_view_type& electrolyte_total,  // (nbin_a, nelectrolyte)
+                                   const real_type_2d_view_type& activity,           // (nbin_a, nelectrolyte)
+                                   const real_type_2d_view_type& gam,                // (nbin_a, nelectrolyte)
+                                   const real_type_1d_view_type& gam_ratio,          // (nbin_a)
+                                   const real_type_2d_view_type& flux_s,             // (nbin_a, ngas_volatile)
+                                   const real_type_2d_view_type& flux_l,             // (nbin_a, ngas_volatile)
+                                   const real_type_2d_view_type& kg,                 // (nbin_a, ngas_volatile)
+                                   const real_type_2d_view_type& phi_volatile_s,     // (nbin_a, ngas_volatile)
+                                   const real_type_2d_view_type& phi_volatile_l,     // (nbin_a, ngas_volatile)
+                                   const real_type_2d_view_type& volatile_s,         // (nbin_a, ngas_volatile)
+                                   const real_type_1d_view_type& jaerosolstate,      // (nbin_a)
+                                   const real_type_1d_view_type& jphase,             // (nbin_a)
+                                   const real_type_2d_view_type& mc,                 // (nbin_a, ncation)
+                                   const real_type_2d_view_type& ma) {               // (nbin_a, nanion)
+
+    Kokkos::single(Kokkos::PerTeam(member), [&]() {
+      for (ordinal_type iv = 0; iv < mosaic.ngas_ioa; ++iv) {
+        gas(iv) = 0.0;
+      }
+    });
+
+    // initialize to zero
+    Kokkos::parallel_for(Kokkos::TeamVectorRange(member, nbin_a), [&](const ordinal_type ibin) {
+      mass_dry_a(ibin) = 0.0;
+
+      for (ordinal_type je = 0; je < mosaic.nelectrolyte; ++je) {
+        electrolyte_total(ibin, je)  = 0.0;
+        electrolyte_solid(ibin, je)  = 0.0;
+        electrolyte_liquid(ibin, je) = 0.0;
+        activity(ibin, je)           = 0.0;
+        gam(ibin, je)                = 0.0;
+      }
+
+      gam_ratio(ibin) = 0.0;
+
+      for (ordinal_type iv = 0; iv < mosaic.ngas_ioa; ++iv) {
+        flux_s(ibin, iv)         = 0.0;
+        flux_l(ibin, iv)         = 0.0;
+        kg(ibin, iv)             = 0.0;
+        phi_volatile_s(ibin, iv) = 0.0;
+        phi_volatile_l(ibin, iv) = 0.0;
+        volatile_s(ibin, iv)     = 0.0;
+      }
+
+      jaerosolstate(ibin) = -1.0; // initialize to default value
+      jphase(ibin) = 0.0;
+
+      for (ordinal_type jc = 0; jc < mosaic.ncation; ++jc) {
+        mc(ibin, jc) = 0.0;
+      }
+
+      for (ordinal_type ja = 0; ja < mosaic.nanion; ++ja) {
+        ma(ibin, ja) = 0.0;
+      }
+    }); // ibin
+    member.team_barrier();
+  } // initialize_mosaic_variables
+
+  //--------------------------------------------------------------------
+  // map_mosaic_species_BOX: maps cnn (molec/cc) to and from MOSAIC's gas (nmol/m^3)
+  //
+  // imap = 0.0 maps cnn into gas, imap = 1.0 maps gas back into cnn. (MOSAIC's
+  // aerosol mapping here is commented out, so its cnva1 and cnva2 are not ported.)
+  KOKKOS_INLINE_FUNCTION static
+  void map_mosaic_species_BOX(const MosaicModelData<DeviceType>& mosaic,
+                              const real_type& imap,
+                              const real_type& cair_mol_m3,
+                              const real_type_1d_view_type& cnn,  // (ngas_max)
+                              const real_type_1d_view_type& gas,  // (ngas_volatile)
+                              real_type& conv1a,
+                              real_type& conv1b,
+                              real_type& conv2a,
+                              real_type& conv2b) {
+
+    // define conversion factors
+    conv1a = cair_mol_m3*1.e9;      // converts q/mol(air) to nq/m^3 (q = mol or g)
+    conv1b = 1./conv1a;             // converts nq/m^3 to q/mol(air)
+    conv2a = cair_mol_m3*18.*1.e-3; // converts mol(h2o)/mol(air) to kg(h2o)/m^3(air)
+    conv2b = 1./conv2a;             // converts kg(h2o)/m^3(air) to mol(h2o)/mol(air)
+
+    // BOX
+    const real_type conv1 = 1.e15/mosaic.avogad; // converts (molec/cc) to (nmol/m^3)
+    const real_type conv2 = 1./conv1;            // converts (nmol/m^3) to (molec/cc)
+
+    if (imap == 0.0) { // map cnn (molec/cc) into stot (nmol/m^3)
+      // gas
+      gas(mosaic.ih2so4_g) = cnn(mosaic.kh2so4)*conv1; // nmol/m^3
+      gas(mosaic.ihno3_g)  = cnn(mosaic.khno3)*conv1;
+      gas(mosaic.ihcl_g)   = cnn(mosaic.khcl)*conv1;
+      gas(mosaic.inh3_g)   = cnn(mosaic.knh3)*conv1;
+      gas(mosaic.imsa_g)   = cnn(mosaic.kmsa)*conv1;
+      gas(mosaic.iaro1_g)  = cnn(mosaic.karo1)*conv1;
+      gas(mosaic.iaro2_g)  = cnn(mosaic.karo2)*conv1;
+      gas(mosaic.ialk1_g)  = cnn(mosaic.kalk1)*conv1;
+      gas(mosaic.iole1_g)  = cnn(mosaic.kole1)*conv1;
+      gas(mosaic.iapi1_g)  = cnn(mosaic.kapi1)*conv1;
+      gas(mosaic.iapi2_g)  = cnn(mosaic.kapi2)*conv1;
+      gas(mosaic.ilim1_g)  = cnn(mosaic.klim1)*conv1;
+      gas(mosaic.ilim2_g)  = cnn(mosaic.klim2)*conv1;
+    } else {           // map stot (nmol/m^3) back into cnn (umol/m^3)
+      // gas
+      cnn(mosaic.kh2so4) = gas(mosaic.ih2so4_g)*conv2;
+      cnn(mosaic.khno3)  = gas(mosaic.ihno3_g)*conv2;
+      cnn(mosaic.khcl)   = gas(mosaic.ihcl_g)*conv2;
+      cnn(mosaic.knh3)   = gas(mosaic.inh3_g)*conv2;
+      cnn(mosaic.kmsa)   = gas(mosaic.imsa_g)*conv2;
+      cnn(mosaic.karo1)  = gas(mosaic.iaro1_g)*conv2;
+      cnn(mosaic.karo2)  = gas(mosaic.iaro2_g)*conv2;
+      cnn(mosaic.kalk1)  = gas(mosaic.ialk1_g)*conv2;
+      cnn(mosaic.kole1)  = gas(mosaic.iole1_g)*conv2;
+      cnn(mosaic.kapi1)  = gas(mosaic.iapi1_g)*conv2;
+      cnn(mosaic.kapi2)  = gas(mosaic.iapi2_g)*conv2;
+      cnn(mosaic.klim1)  = gas(mosaic.ilim1_g)*conv2;
+      cnn(mosaic.klim2)  = gas(mosaic.ilim2_g)*conv2;
+    }
+  } // map_mosaic_species_BOX
+
+  //--------------------------------------------------------------------
+  // overall_massbal_in: total mass of each inorganic species (gas + particles) before the time step
+  KOKKOS_INLINE_FUNCTION static
+  void overall_massbal_in(const MosaicModelData<DeviceType>& mosaic,
+                          const ordinal_type& nbin_a,
+                          const real_type_1d_view_type& gas,           // (ngas_volatile)
+                          const real_type_2d_view_type& aer_total,     // (nbin_a, naer)
+                          real_type& tot_so4_in,
+                          real_type& tot_no3_in,
+                          real_type& tot_cl_in,
+                          real_type& tot_nh4_in,
+                          real_type& tot_na_in,
+                          real_type& tot_ca_in,
+                          const real_type_1d_view_type& total_species) { // (ngas_volatile)
+
+    tot_so4_in = gas(mosaic.ih2so4_g);
+    tot_no3_in = gas(mosaic.ihno3_g);
+    tot_cl_in  = gas(mosaic.ihcl_g);
+    tot_nh4_in = gas(mosaic.inh3_g);
+    tot_na_in  = 0.0;
+    tot_ca_in  = 0.0;
+
+    for (ordinal_type ibin = 0; ibin < nbin_a; ++ibin) {
+      tot_so4_in = tot_so4_in + aer_total(ibin, mosaic.iso4_a);
+      tot_no3_in = tot_no3_in + aer_total(ibin, mosaic.ino3_a);
+      tot_cl_in  = tot_cl_in  + aer_total(ibin, mosaic.icl_a);
+      tot_nh4_in = tot_nh4_in + aer_total(ibin, mosaic.inh4_a);
+      tot_na_in  = tot_na_in  + aer_total(ibin, mosaic.ina_a);
+      tot_ca_in  = tot_ca_in  + aer_total(ibin, mosaic.ica_a);
+    }
+
+    total_species(mosaic.inh3_g)  = tot_nh4_in;
+    total_species(mosaic.ihno3_g) = tot_no3_in;
+    total_species(mosaic.ihcl_g)  = tot_cl_in;
+  } // overall_massbal_in
+
+  //--------------------------------------------------------------------
+  // MOSAIC_BOX: MOSAIC (Model for Simulating Aerosol Interactions and Chemistry) for one time step
+  //
+  // Every thread of the team calls this routine. Per-particle arrays are (nbin_a, n).
+  // cnn, gas, total_species and the tot_*_in are shared. The thread-private scalars
+  // get the same value on every thread. RH, te, pr_atm, cair_molm3 and cnn are MOSAIC's
+  // module_data_mosaic_main values, which PartMC's mosaic_from_partmc sets.
+  template<typename MemberType>
+  KOKKOS_INLINE_FUNCTION static
+  void MOSAIC_BOX(const MemberType& member,
+                  const MosaicModelData<DeviceType>& mosaic,
+                  const ordinal_type& nbin_a,
+                  const real_type& dtchem,
+                  const real_type& RH,                                  // RH(%)
+                  const real_type& te,                                  // T(K)
+                  const real_type& pr_atm,                              // P(atm)
+                  const real_type& cair_molm3,                          // air conc in mol/m3
+                  const real_type_1d_view_type& cnn,                    // (ngas_max) gas species [molec/cc]
+                  const real_type& mGAS_AER_XFER,                       // mON (1.0) or mOFF (0.0)
+                  real_type& RH_pc,                                     // thread-private
+                  real_type& aH2O,                                      // thread-private
+                  real_type& P_atm,                                     // thread-private
+                  real_type& T_K,                                       // thread-private
+                  real_type& cair_mol_m3,                               // thread-private
+                  real_type& cair_mol_cc,                               // thread-private
+                  real_type& conv1a,                                    // thread-private
+                  real_type& conv1b,                                    // thread-private
+                  real_type& conv2a,                                    // thread-private
+                  real_type& conv2b,                                    // thread-private
+                  real_type& sigma_water,                               // thread-private
+                  real_type& Kp_nh3,                                    // thread-private
+                  real_type& Kp_nh4no3,                                 // thread-private
+                  real_type& Kp_nh4cl,                                  // thread-private
+                  real_type& Kp_nh4no3_0,                               // thread-private
+                  real_type& Kp_nh4cl_0,                                // thread-private
+                  const real_type_1d_view_type& Keq_ll,                 // (nrxn_aer_ll)
+                  const real_type_1d_view_type& Keq_gl,                 // (nrxn_aer_gl)
+                  const real_type_1d_view_type& Keq_sg,                 // (nrxn_aer_sg)
+                  const real_type_1d_view_type& Keq_sl,                 // (nrxn_aer_sl)
+                  const real_type_2d_view_type& log_gamZ,               // (nelectrolyte, nelectrolyte)
+                  const real_type_1d_view_type& MDRH_T,                 // (63)
+                  const real_type_1d_view_type& Po_soa,                 // (ngas_volatile)
+                  const real_type_1d_view_type& sat_soa,                // (ngas_volatile)
+                  const real_type_1d_view_type& gas,                    // (ngas_volatile)
+                  const real_type_1d_view_type& total_species,          // (ngas_volatile)
+                  real_type& tot_so4_in,
+                  real_type& tot_no3_in,
+                  real_type& tot_cl_in,
+                  real_type& tot_nh4_in,
+                  real_type& tot_na_in,
+                  real_type& tot_ca_in,
+                  const real_type_1d_view_type& sum_bin_s,              // (ngas_volatile)
+                  const real_type_1d_view_type& sum_vdf_s,              // (ngas_volatile)
+                  const real_type_1d_view_type& sum_vol_s,              // (ngas_volatile)
+                  const real_type_1d_view_type& avg_df_gas_s,           // (ngas_volatile)
+                  const real_type_2d_view_type& kg,                     // (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& kel,                    // (nbin_a, ngas_volatile)
+                  const real_type_1d_view_type& delta_nh3_max,          // (nbin_a)
+                  const real_type_1d_view_type& delta_hno3_max,         // (nbin_a)
+                  const real_type_1d_view_type& delta_hcl_max,          // (nbin_a)
+                  const real_type_2d_view_type& aer_solid,              // (nbin_a, naer)
+                  const real_type_2d_view_type& aer_liquid,             // (nbin_a, naer)
+                  const real_type_2d_view_type& aer_total,              // (nbin_a, naer)
+                  const real_type_2d_view_type& electrolyte_solid,      // (nbin_a, nelectrolyte)
+                  const real_type_2d_view_type& electrolyte_liquid,     // (nbin_a, nelectrolyte)
+                  const real_type_2d_view_type& electrolyte_total,      // (nbin_a, nelectrolyte)
+                  const real_type_1d_view_type& electrolyte_sum_solid,  // (nbin_a)
+                  const real_type_1d_view_type& electrolyte_sum_liquid, // (nbin_a)
+                  const real_type_1d_view_type& electrolyte_sum_total,  // (nbin_a)
+                  const real_type_2d_view_type& epercent_solid,         // (nbin_a, nelectrolyte)
+                  const real_type_2d_view_type& epercent_liquid,        // (nbin_a, nelectrolyte)
+                  const real_type_2d_view_type& epercent_total,         // (nbin_a, nelectrolyte)
+                  const real_type_2d_view_type& ma,                     // (nbin_a, nanion)
+                  const real_type_2d_view_type& mc,                     // (nbin_a, ncation)
+                  const real_type_2d_view_type& gam,                    // (nbin_a, nelectrolyte)
+                  const real_type_2d_view_type& activity,               // (nbin_a, nelectrolyte)
+                  const real_type_1d_view_type& gam_ratio,              // (nbin_a)
+                  const real_type_1d_view_type& jaerosolstate,          // (nbin_a)
+                  const real_type_1d_view_type& jphase,                 // (nbin_a)
+                  const real_type_1d_view_type& jhyst_leg,              // (nbin_a)
+                  const real_type_1d_view_type& aH2O_a,                 // (nbin_a)
+                  const real_type_1d_view_type& water_a,                // (nbin_a)
+                  const real_type_1d_view_type& mass_dry_a,             // (nbin_a)
+                  const real_type_1d_view_type& vol_dry_a,              // (nbin_a)
+                  const real_type_1d_view_type& mass_wet_a,             // (nbin_a)
+                  const real_type_1d_view_type& vol_wet_a,              // (nbin_a)
+                  const real_type_1d_view_type& dens_dry_a,             // (nbin_a)
+                  const real_type_1d_view_type& dens_wet_a,             // (nbin_a)
+                  const real_type_1d_view_type& Dp_dry_a,               // (nbin_a)
+                  const real_type_1d_view_type& Dp_wet_a,               // (nbin_a)
+                  const real_type_1d_view_type& area_dry_a,             // (nbin_a)
+                  const real_type_1d_view_type& area_wet_a,             // (nbin_a)
+                  const real_type_1d_view_type& growth_factor,          // (nbin_a)
+                  const real_type_1d_view_type& MDRH,                   // (nbin_a)
+                  const real_type_1d_view_type& num_a,                  // (nbin_a)
+                  const real_type_1d_view_type& kelvin,                 // (nbin_a)
+                  const real_type_1d_view_type& sigma_soln,             // (nbin_a)
+                  const real_type_1d_view_type& DpmV,                   // (nbin_a)
+                  const real_type_1d_view_type& volume_a,               // (nbin_a)
+                  const real_type_1d_view_type& water_a_up,             // (nbin_a)
+                  const real_type_1d_view_type& water_a_hyst,           // (nbin_a)
+                  const real_type_2d_view_type& df_gas_s,               // (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& df_gas_l,               // (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& df_gas_o,               // (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& phi_volatile_s,         // (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& phi_volatile_l,         // (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& phi_volatile_o,         // (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& flux_s,                 // (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& flux_l,                 // (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& flux_o,                 // (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& Heff,                   // (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& integrate_solid,        // (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& integrate_liquid,       // (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& integrate_total,        // (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& volatile_s,             // (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& h_s_i_m,                // (nbin_a, ngas_volatile)
+                  const real_type_1d_view_type& idry_case3a,            // (nbin_a)
+                  const real_type_2d_view_type& Dg,                     // work (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& freepath,               // work (nbin_a, ngas_volatile)
+                  const real_type_1d_view_type& delta_nh4,              // work (nbin_a)
+                  const real_type_2d_view_type& sfc_a,                  // work (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& store,                  // work (nbin_a, naer)
+                  const real_type_2d_view_type& aer_percent,            // work (nbin_a, naer)
+                  const real_type_2d_view_type& na,                     // work (nbin_a, nanion)
+                  const real_type_2d_view_type& nc,                     // work (nbin_a, ncation)
+                  const real_type_2d_view_type& xeq_a,                  // work (nbin_a, nanion)
+                  const real_type_2d_view_type& xeq_c,                  // work (nbin_a, ncation)
+                  const real_type_2d_view_type& na_Ma,                  // work (nbin_a, nanion)
+                  const real_type_2d_view_type& nc_Mc,                  // work (nbin_a, ncation)
+                  const real_type_2d_view_type& molalities,             // work (nbin_a, nelectrolyte)
+                  const real_type_2d_view_type& xmol,                   // work (nbin_a, nelectrolyte)
+                  const real_type_2d_view_type& log_gam,                // work (nbin_a, nelectrolyte)
+                  const real_type_2d_view_type& jsalt_present,          // work (nbin_a, nsalt)
+                  const real_type_2d_view_type& hsalt,                  // work (nbin_a, nsalt)
+                  const real_type_2d_view_type& phi_salt,               // work (nbin_a, nsalt)
+                  const real_type_2d_view_type& phi_salt_old,           // work (nbin_a, nsalt)
+                  const real_type_2d_view_type& phi_bar,                // work (nbin_a, nsalt)
+                  const real_type_2d_view_type& alpha_salt,             // work (nbin_a, nsalt)
+                  const real_type_2d_view_type& sat_ratio,              // work (nbin_a, nsalt)
+                  const real_type_2d_view_type& flux_sl,                // work (nbin_a, nsalt)
+                  const real_type_2d_view_type& frac_salt_solid,        // work (nbin_a, nsalt)
+                  const real_type_2d_view_type& frac_salt_liq,          // work (nbin_a, nsalt)
+                  const real_type_2d_view_type& eleliquid,              // work (nbin_a, nelectrolyte)
+                  const real_type_2d_view_type& tau_p,                  // work (nbin_a, nsalt)
+                  const real_type_2d_view_type& tau_d,                  // work (nbin_a, nsalt)
+                  const real_type_2d_view_type& gas_bin,                // work (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& total_species_bin,      // work (nbin_a, ngas_volatile)
+                  const real_type_2d_view_type& hcl_net,                // work (nbin_a, 3)
+                  const real_type_1d_view_type& aer_sum,                // work (nbin_a)
+                  real_type& jASTEM_call,                               // thread-private
+                  real_type& cumul_steps_ASTEM,                         // thread-private
+                  real_type& isteps_ASTEM_max,                          // thread-private
+                  real_type& jASTEM_fail,                               // thread-private
+                  real_type& ieqblm_ASTEM,                              // thread-private
+                  real_type& isteps_ASTEM,                              // thread-private
+                  real_type& ieqblm_soa,                                // thread-private
+                  real_type& isteps_SOA) {                              // thread-private
+
+    // (MOSAIC also sets it_mosaic = it, a time index that only its prints read.)
+    RH_pc = RH;                      // RH(%)
+    aH2O = 0.01*RH_pc;               // aH2O (aerosol water activity)
+    P_atm = pr_atm;                  // P(atm)
+    T_K = te;                        // T(K)
+    cair_mol_m3 = cair_molm3;        // air conc in mol/m3
+    cair_mol_cc = cair_mol_m3*1.e-6; // air conc in mol/cc
+
+    // (load_mosaic_parameters sets MOSAIC's constants, which are MosaicModelData here)
+
+    initialize_mosaic_variables(member, mosaic, nbin_a, gas, mass_dry_a, electrolyte_solid, electrolyte_liquid,
+                                electrolyte_total, activity, gam, gam_ratio, flux_s, flux_l, kg, phi_volatile_s,
+                                phi_volatile_l, volatile_s, jaerosolstate, jphase, mc, ma);
+
+    // update T and RH dependent constants. MOSAIC's update_thermodynamic_constants also
+    // initializes aH2O_a(ibin) = aH2O, before molality_0 can change aH2O. The C++ one has
+    // no per-particle arguments, so that is done here, first.
+    Kokkos::parallel_for(Kokkos::TeamVectorRange(member, nbin_a), [&](const ordinal_type ibin) {
+      aH2O_a(ibin) = aH2O; // initialize
+    });
+    Kokkos::single(Kokkos::PerTeam(member), [&]() {
+      update_thermodynamic_constants(mosaic, T_K, aH2O, log_gamZ, Keq_gl, Keq_ll, Kp_nh3, Kp_nh4no3, Kp_nh4cl,
+                                     Keq_sg, Keq_sl, Po_soa, sat_soa, sigma_water, MDRH_T, Kp_nh4no3_0, Kp_nh4cl_0);
+    });
+    member.team_barrier();
+    // every thread gets the values the single computed
+    member.team_broadcast(aH2O, 0);
+    member.team_broadcast(Kp_nh3, 0);
+    member.team_broadcast(Kp_nh4no3, 0);
+    member.team_broadcast(Kp_nh4cl, 0);
+    member.team_broadcast(sigma_water, 0);
+    member.team_broadcast(Kp_nh4no3_0, 0);
+    member.team_broadcast(Kp_nh4cl_0, 0);
+
+    Kokkos::single(Kokkos::PerTeam(member), [&]() {
+      map_mosaic_species_BOX(mosaic, 0.0, cair_mol_m3, cnn, gas, conv1a, conv1b, conv2a, conv2b);
+    });
+    member.team_barrier();
+    member.team_broadcast(conv1a, 0);
+    member.team_broadcast(conv1b, 0);
+    member.team_broadcast(conv2a, 0);
+    member.team_broadcast(conv2b, 0);
+
+    Kokkos::single(Kokkos::PerTeam(member), [&]() {
+      overall_massbal_in(mosaic, nbin_a, gas, aer_total, tot_so4_in, tot_no3_in, tot_cl_in, tot_nh4_in,
+                         tot_na_in, tot_ca_in, total_species);
+    });
+    member.team_barrier();
+
+    MOSAIC_dynamic_solver(member, mosaic, nbin_a, dtchem, mGAS_AER_XFER, T_K, P_atm, RH_pc, sigma_water, aH2O,
+                          Kp_nh4no3, Kp_nh4cl, Kp_nh4no3_0, Kp_nh4cl_0, Keq_ll, Keq_gl, Keq_sg, Keq_sl, log_gamZ,
+                          MDRH_T, gas, total_species, tot_cl_in, sat_soa, sum_bin_s, sum_vdf_s, sum_vol_s,
+                          avg_df_gas_s, kg, kel, delta_nh3_max, delta_hno3_max, delta_hcl_max, aer_solid,
+                          aer_liquid, aer_total, electrolyte_solid, electrolyte_liquid, electrolyte_total,
+                          electrolyte_sum_solid, electrolyte_sum_liquid, electrolyte_sum_total, epercent_solid,
+                          epercent_liquid, epercent_total, ma, mc, gam, activity, gam_ratio, jaerosolstate, jphase,
+                          jhyst_leg, aH2O_a, water_a, mass_dry_a, vol_dry_a, mass_wet_a, vol_wet_a, dens_dry_a,
+                          dens_wet_a, Dp_dry_a, Dp_wet_a, area_dry_a, area_wet_a, growth_factor, MDRH, num_a,
+                          kelvin, sigma_soln, DpmV, volume_a, water_a_up, water_a_hyst, df_gas_s, df_gas_l,
+                          df_gas_o, phi_volatile_s, phi_volatile_l, phi_volatile_o, flux_s, flux_l, flux_o, Heff,
+                          integrate_solid, integrate_liquid, integrate_total, volatile_s, h_s_i_m, idry_case3a,
+                          Dg, freepath, delta_nh4, sfc_a, store, aer_percent, na, nc, xeq_a, xeq_c, na_Ma, nc_Mc,
+                          molalities, xmol, log_gam, jsalt_present, hsalt, phi_salt, phi_salt_old, phi_bar,
+                          alpha_salt, sat_ratio, flux_sl, frac_salt_solid, frac_salt_liq, eleliquid, tau_p, tau_d,
+                          gas_bin, total_species_bin, hcl_net, aer_sum, jASTEM_call, cumul_steps_ASTEM,
+                          isteps_ASTEM_max, jASTEM_fail, ieqblm_ASTEM, isteps_ASTEM, ieqblm_soa, isteps_SOA);
+
+    // (overall_massbal_out only computes and prints mass-balance diagnostics; it is not ported)
+
+    // (the conversion factors this sets again are the same as above)
+    Kokkos::single(Kokkos::PerTeam(member), [&]() {
+      map_mosaic_species_BOX(mosaic, 1.0, cair_mol_m3, cnn, gas, conv1a, conv1b, conv2a, conv2b);
+    });
+    member.team_barrier();
+  } // MOSAIC_BOX
+
 #endif

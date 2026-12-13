@@ -237,6 +237,7 @@ void ASTEM_secondary_organics(Ensemble *ensemble);
 
 void ASTEM(Ensemble *ensemble);
 void MOSAIC_dynamic_solver(Ensemble *ensemble);
+void MOSAIC_BOX(Ensemble *ensemble);
 
 int main(int argc, char **argv) {
   if (argc == 1) {
@@ -465,6 +466,8 @@ int main(int argc, char **argv) {
       ASTEM(ensemble);
     } else if (func_name == "MOSAIC_dynamic_solver") {
       MOSAIC_dynamic_solver(ensemble);
+    } else if (func_name == "MOSAIC_BOX") {
+      MOSAIC_BOX(ensemble);
     } else {
       std::cerr << "Error: Function name '" << func_name
                 << "' does not have an implemented test!" << std::endl;

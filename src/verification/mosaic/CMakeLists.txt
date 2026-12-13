@@ -117,6 +117,7 @@ add_executable(${DRIVER_NAME}.x
                ASTEM_secondary_organics.cpp
                ASTEM.cpp
                MOSAIC_dynamic_solver.cpp
+               MOSAIC_BOX.cpp
 )
 
 

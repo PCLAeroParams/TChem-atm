@@ -559,7 +559,7 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
                                 const real_type_1d_view_type& aer_solid,
                                 const aerosol_model_data_type& amcd,
                                 const MosaicModelData<DeviceType>& mosaic_model_data,
-                                const ordinal_type& n_active_gas_species,) {
+                                const ordinal_type& n_active_gas_species) {
         // convert units TChem -> MOSAIC
         // aerosol: kg/physical particle -> nmol / m^3 (per second?)
         // Mosaic aerosol species ordering,

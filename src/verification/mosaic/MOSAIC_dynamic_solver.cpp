@@ -173,6 +173,7 @@ void MOSAIC_dynamic_solver(Ensemble *ensemble) {
     KOKKOS_LAMBDA(const typename policy_type::member_type& member) {
       using MOSAIC = TChem::Impl::MOSAIC<real_type, device_type>;
       // all threads of the team call the routine; each gets the same values of these
+      real_type aH2O_team = aH2O(0); // ASTEM resets aH2O to RH_pc*0.01
       real_type jASTEM_call_team = jASTEM_call(0);
       real_type cumul_steps_ASTEM_team = cumul_steps_ASTEM(0);
       real_type isteps_ASTEM_max_team = isteps_ASTEM_max(0);
@@ -182,7 +183,7 @@ void MOSAIC_dynamic_solver(Ensemble *ensemble) {
       real_type ieqblm_soa_team = ieqblm_soa(0);
       real_type isteps_SOA_team = isteps_SOA(0);
       MOSAIC::MOSAIC_dynamic_solver(member, mmd, nbin_a, dtchem(0), mGAS_AER_XFER(0), T_K(0),
-        P_atm(0), RH_pc(0), sigma_water(0), aH2O(0), Kp_nh4no3(0), Kp_nh4cl(0), Kp_nh4no3_0(0),
+        P_atm(0), RH_pc(0), sigma_water(0), aH2O_team, Kp_nh4no3(0), Kp_nh4cl(0), Kp_nh4no3_0(0),
         Kp_nh4cl_0(0), Keq_ll, Keq_gl, Keq_sg, Keq_sl, log_gamZ, MDRH_T, gas, total_species,
         tot_cl_in(0), sat_soa, sum_bin_s, sum_vdf_s, sum_vol_s, avg_df_gas_s, kg, kel,
         delta_nh3_max, delta_hno3_max, delta_hcl_max, aer_solid, aer_liquid, aer_total,
@@ -201,6 +202,7 @@ void MOSAIC_dynamic_solver(Ensemble *ensemble) {
         isteps_ASTEM_max_team, jASTEM_fail_team, ieqblm_ASTEM_team, isteps_ASTEM_team,
         ieqblm_soa_team, isteps_SOA_team);
       Kokkos::single(Kokkos::PerTeam(member), [&]() {
+        aH2O(0) = aH2O_team;
         jASTEM_call(0) = jASTEM_call_team;
         cumul_steps_ASTEM(0) = cumul_steps_ASTEM_team;
         isteps_ASTEM_max(0) = isteps_ASTEM_max_team;

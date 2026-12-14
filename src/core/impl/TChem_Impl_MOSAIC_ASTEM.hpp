@@ -1507,7 +1507,7 @@
              const real_type& P_atm,
              const real_type& RH_pc,
              const real_type& sigma_water,
-             const real_type& aH2O,
+             real_type& aH2O,                                      // thread-private
              const real_type& Kp_nh4no3,
              const real_type& Kp_nh4cl,
              const real_type& Kp_nh4no3_0,
@@ -1639,7 +1639,6 @@
     // diagnostic prints, which are not ported.)
 
     // compute aerosol phase state before starting integration
-    // (MOSAIC's aerosol_phase_state also sets aH2O = RH_pc*0.01, the value MOSAIC_BOX gave it)
     Kokkos::parallel_for(Kokkos::TeamVectorRange(member, nbin_a), [&](const ordinal_type ibin) {
       if (static_cast<ordinal_type>(jaerosolstate(ibin)) == mosaic.no_aerosol) return;
       aerosol_phase_state(mosaic, row(aer_liquid, ibin), row(aer_solid, ibin), row(aer_total, ibin),
@@ -1664,6 +1663,18 @@
                                    area_dry_a(ibin), area_wet_a(ibin));
     });
     member.team_barrier();
+
+    // MOSAIC's aerosol_phase_state sets aH2O = RH_pc*0.01 for each particle it is called for.
+    // Before that, update_thermodynamic_constants' molality_0 can have limited aH2O (below
+    // 10 % RH), so from here on aH2O is RH_pc*0.01 again if any particle has aerosol.
+    // aH2O is thread-private: every thread makes the same check. (aerosol_phase_state never
+    // sets no_aerosol, so checking after the loop is the same as checking before each call.)
+    for (ordinal_type ibin = 0; ibin < nbin_a; ++ibin) {
+      if (static_cast<ordinal_type>(jaerosolstate(ibin)) != mosaic.no_aerosol) {
+        aH2O = RH_pc*0.01;
+        break;
+      }
+    }
 
     // compute new gas-aerosol mass transfer coefficients
     // (the loop over bins of MOSAIC's aerosolmtc, which skips bins with no aerosol)
@@ -1731,7 +1742,7 @@
                              const real_type& P_atm,
                              const real_type& RH_pc,
                              const real_type& sigma_water,
-                             const real_type& aH2O,
+                             real_type& aH2O,                                      // thread-private
                              const real_type& Kp_nh4no3,
                              const real_type& Kp_nh4cl,
                              const real_type& Kp_nh4no3_0,

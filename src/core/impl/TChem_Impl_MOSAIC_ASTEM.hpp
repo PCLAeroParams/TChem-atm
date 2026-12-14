@@ -1430,27 +1430,27 @@
 
     // recompute phase equilibrium (label 100)
     if (iupdate_phase_state == 1) { // mYES
-      // conform_electrolytes can add to gas, so each particle works on its own copy of gas
-      // and the changes are applied in MOSAIC's particle order below
+      // conform_electrolytes can change gas, so each particle records what it adds to gas
+      // (its rows of gas_bin and hcl_net start at zero; it adds at most once to each gas,
+      // so 0 + x is exact), and the changes are applied in MOSAIC's particle order below
       Kokkos::parallel_for(Kokkos::TeamVectorRange(member, nbin_a), [&](const ordinal_type ibin) {
-        hcl_net(ibin, 0) = 0.0;
-        if (static_cast<ordinal_type>(jaerosolstate(ibin)) == mosaic.no_aerosol) return;
-
         const auto gas_p = row(gas_bin, ibin);
         const auto total_species_p = row(total_species_bin, ibin);
         for (ordinal_type iv = 0; iv < mosaic.ngas_volatile; ++iv) {
-          gas_p(iv) = gas(iv);
-          total_species_p(iv) = total_species(iv);
+          gas_p(iv) = 0.0;
+          total_species_p(iv) = 0.0;
         }
-        real_type tot_cl_p = tot_cl_in;
+        hcl_net(ibin, 0) = 0.0;
+        if (static_cast<ordinal_type>(jaerosolstate(ibin)) == mosaic.no_aerosol) return;
 
-        const real_type hcl_old = gas_p(mosaic.ihcl_g);
+        // tot_cl_p records what form_nacl adds to tot_cl_in when it limits gas(ihcl_g) at zero
+        real_type tot_cl_p = 0.0;
         conform_electrolytes(mosaic, static_cast<real_type>(mosaic.jtotal), row(aer_total, ibin),
                              row(aer_solid, ibin), row(aer_liquid, ibin), row(aer_total, ibin),
                              gas_p, row(store, ibin), row(electrolyte_total, ibin), total_species_p, tot_cl_p,
                              electrolyte_sum_total(ibin), row(epercent_total, ibin), aer_sum(ibin), row(aer_percent, ibin));
-        // what conform_electrolytes added to gas(ihcl_g) before form_nacl's limit of gas(ihcl_g) at zero
-        hcl_net(ibin, 0) = gas_p(mosaic.ihcl_g) - hcl_old - (tot_cl_p - tot_cl_in);
+        // what conform_electrolytes adds to gas(ihcl_g), before form_nacl's limit of gas(ihcl_g) at zero
+        hcl_net(ibin, 0) = gas_p(mosaic.ihcl_g) - tot_cl_p;
 
         aerosol_phase_state(mosaic, row(aer_liquid, ibin), row(aer_solid, ibin), row(aer_total, ibin),
                             row(electrolyte_solid, ibin), row(electrolyte_liquid, ibin), row(electrolyte_total, ibin),
@@ -1473,12 +1473,9 @@
 
       // apply the particles' changes to gas in MOSAIC's particle order
       Kokkos::single(Kokkos::PerTeam(member), [&]() {
-        const real_type hno3_old = gas(mosaic.ihno3_g);
-        const real_type nh3_old  = gas(mosaic.inh3_g);
-        for (ordinal_type ibin = 0; ibin < nbin_a; ++ibin) {
-          if (static_cast<ordinal_type>(jaerosolstate(ibin)) == mosaic.no_aerosol) continue;
-          gas(mosaic.ihno3_g) = gas(mosaic.ihno3_g) + gas_bin(ibin, mosaic.ihno3_g) - hno3_old;
-          gas(mosaic.inh3_g)  = gas(mosaic.inh3_g)  + gas_bin(ibin, mosaic.inh3_g)  - nh3_old;
+        for (ordinal_type ibin = 0; ibin < nbin_a; ++ibin) { // (a particle without aerosol added zeros)
+          gas(mosaic.ihno3_g) = gas(mosaic.ihno3_g) + gas_bin(ibin, mosaic.ihno3_g);
+          gas(mosaic.inh3_g)  = gas(mosaic.inh3_g)  + gas_bin(ibin, mosaic.inh3_g);
           gas(mosaic.ihcl_g)  = gas(mosaic.ihcl_g)  + hcl_net(ibin, 0);
           if (gas(mosaic.ihcl_g) < 0.0) { // as in form_nacl
             total_species(mosaic.ihcl_g) = total_species(mosaic.ihcl_g) - gas(mosaic.ihcl_g);
@@ -1618,6 +1615,7 @@
              const real_type_2d_view_type& gas_bin,                // work (nbin_a, ngas_volatile)
              const real_type_2d_view_type& total_species_bin,      // work (nbin_a, ngas_volatile)
              const real_type_2d_view_type& hcl_net,                // work (nbin_a, 3)
+             const real_type_2d_view_type& nh3_net,                // work (nbin_a, 3)
              const real_type_1d_view_type& aer_sum,                // work (nbin_a)
              real_type& jASTEM_call,                               // thread-private
              real_type& cumul_steps_ASTEM,                         // thread-private
@@ -1716,7 +1714,7 @@
                          sfc_a, store, aer_percent, na, nc, xeq_a, xeq_c, na_Ma, nc_Mc, molalities, xmol, log_gam,
                          jsalt_present, hsalt, phi_salt, phi_salt_old, phi_bar, alpha_salt, sat_ratio, flux_sl,
                          frac_salt_solid, frac_salt_liq, eleliquid, tau_p, tau_d, gas_bin, total_species_bin,
-                         hcl_net, aer_sum, cumul_steps_ASTEM, isteps_ASTEM_max, jASTEM_fail, ieqblm_ASTEM,
+                         hcl_net, nh3_net, aer_sum, cumul_steps_ASTEM, isteps_ASTEM_max, jASTEM_fail, ieqblm_ASTEM,
                          isteps_ASTEM); // semi-implicit + explicit euler
 
     // condense secondary organic gases (8 sorgam species)
@@ -1854,6 +1852,7 @@
                              const real_type_2d_view_type& gas_bin,                // work (nbin_a, ngas_volatile)
                              const real_type_2d_view_type& total_species_bin,      // work (nbin_a, ngas_volatile)
                              const real_type_2d_view_type& hcl_net,                // work (nbin_a, 3)
+                             const real_type_2d_view_type& nh3_net,                // work (nbin_a, 3)
                              const real_type_1d_view_type& aer_sum,                // work (nbin_a)
                              real_type& jASTEM_call,                               // thread-private
                              real_type& cumul_steps_ASTEM,                         // thread-private
@@ -1928,7 +1927,7 @@
             integrate_total, volatile_s, h_s_i_m, idry_case3a, Dg, freepath, delta_nh4, sfc_a, store,
             aer_percent, na, nc, xeq_a, xeq_c, na_Ma, nc_Mc, molalities, xmol, log_gam, jsalt_present, hsalt,
             phi_salt, phi_salt_old, phi_bar, alpha_salt, sat_ratio, flux_sl, frac_salt_solid, frac_salt_liq,
-            eleliquid, tau_p, tau_d, gas_bin, total_species_bin, hcl_net, aer_sum, jASTEM_call,
+            eleliquid, tau_p, tau_d, gas_bin, total_species_bin, hcl_net, nh3_net, aer_sum, jASTEM_call,
             cumul_steps_ASTEM, isteps_ASTEM_max, jASTEM_fail, ieqblm_ASTEM, isteps_ASTEM, ieqblm_soa, isteps_SOA);
     }
 
@@ -2267,6 +2266,7 @@
                   const real_type_2d_view_type& gas_bin,                // work (nbin_a, ngas_volatile)
                   const real_type_2d_view_type& total_species_bin,      // work (nbin_a, ngas_volatile)
                   const real_type_2d_view_type& hcl_net,                // work (nbin_a, 3)
+                  const real_type_2d_view_type& nh3_net,                // work (nbin_a, 3)
                   const real_type_1d_view_type& aer_sum,                // work (nbin_a)
                   real_type& jASTEM_call,                               // thread-private
                   real_type& cumul_steps_ASTEM,                         // thread-private
@@ -2341,7 +2341,7 @@
                           Dg, freepath, delta_nh4, sfc_a, store, aer_percent, na, nc, xeq_a, xeq_c, na_Ma, nc_Mc,
                           molalities, xmol, log_gam, jsalt_present, hsalt, phi_salt, phi_salt_old, phi_bar,
                           alpha_salt, sat_ratio, flux_sl, frac_salt_solid, frac_salt_liq, eleliquid, tau_p, tau_d,
-                          gas_bin, total_species_bin, hcl_net, aer_sum, jASTEM_call, cumul_steps_ASTEM,
+                          gas_bin, total_species_bin, hcl_net, nh3_net, aer_sum, jASTEM_call, cumul_steps_ASTEM,
                           isteps_ASTEM_max, jASTEM_fail, ieqblm_ASTEM, isteps_ASTEM, ieqblm_soa, isteps_SOA);
 
     // (overall_massbal_out only computes and prints mass-balance diagnostics; it is not ported)

@@ -150,6 +150,7 @@ void MOSAIC_BOX(Ensemble *ensemble) {
     real_type_2d_view gas_bin("gas_bin", nbin_a, mmd.ngas_volatile);
     real_type_2d_view total_species_bin("total_species_bin", nbin_a, mmd.ngas_volatile);
     real_type_2d_view hcl_net("hcl_net", nbin_a, 3);
+    real_type_2d_view nh3_net("nh3_net", nbin_a, 3);
     real_type_1d_view aer_sum("aer_sum", nbin_a);
 
     // set in MOSAIC_BOX
@@ -239,7 +240,7 @@ void MOSAIC_BOX(Ensemble *ensemble) {
         delta_nh4, sfc_a, store, aer_percent, na, nc, xeq_a, xeq_c, na_Ma, nc_Mc, molalities, xmol,
         log_gam, jsalt_present, hsalt, phi_salt, phi_salt_old, phi_bar, alpha_salt, sat_ratio,
         flux_sl, frac_salt_solid, frac_salt_liq, eleliquid, tau_p, tau_d, gas_bin,
-        total_species_bin, hcl_net, aer_sum, jASTEM_call_team, cumul_steps_ASTEM_team,
+        total_species_bin, hcl_net, nh3_net, aer_sum, jASTEM_call_team, cumul_steps_ASTEM_team,
         isteps_ASTEM_max_team, jASTEM_fail_team, ieqblm_ASTEM_team, isteps_ASTEM_team,
         ieqblm_soa_team, isteps_SOA_team);
       Kokkos::single(Kokkos::PerTeam(member), [&]() {

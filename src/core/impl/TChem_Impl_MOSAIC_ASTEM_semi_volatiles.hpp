@@ -104,6 +104,7 @@
                             const real_type_2d_view_type& gas_bin,                // work (nbin_a, ngas_volatile)
                             const real_type_2d_view_type& total_species_bin,      // work (nbin_a, ngas_volatile)
                             const real_type_2d_view_type& hcl_net,                // work (nbin_a, 3)
+                            const real_type_2d_view_type& nh3_net,                // work (nbin_a, 3)
                             const real_type_1d_view_type& aer_sum,                // work (nbin_a)
                             real_type& cumul_steps_ASTEM,                         // thread-private
                             real_type& isteps_ASTEM_max,                          // thread-private
@@ -276,34 +277,42 @@
         member.team_barrier();
       } // 20
 
-      // Update the particles. form_electrolytes only adds to gas, so each particle
-      // works on its own copy of gas and the changes are applied in order below.
+      // Update the particles. form_electrolytes only adds to gas (form_nacl also limits
+      // gas(ihcl_g) at zero), and each call adds at most once to each gas. So each call
+      // records what it adds, starting from zero (0 + x is exact), and the records are
+      // added to gas in MOSAIC's order below, which gives MOSAIC's gas exactly.
+      // HNO3: only jsolid calls add to it (degas_hno3), and a particle has at most one,
+      // so gas_bin(ibin, ihno3_g) holds it. NH3 and HCl: nh3_net and hcl_net, per call.
       Kokkos::parallel_for(Kokkos::TeamVectorRange(member, nbin_a), [&](const ordinal_type ibin) { // do 40
-        for (ordinal_type k = 0; k < 3; ++k) hcl_net(ibin, k) = 0.0;
-        if (static_cast<ordinal_type>(jaerosolstate(ibin)) == mosaic.no_aerosol) return; // goto 40
-
         const auto gas_p = row(gas_bin, ibin);
         const auto total_species_p = row(total_species_bin, ibin);
         for (ordinal_type iv = 0; iv < mosaic.ngas_volatile; ++iv) {
-          gas_p(iv) = gas(iv);
-          total_species_p(iv) = total_species(iv);
+          gas_p(iv) = 0.0;
+          total_species_p(iv) = 0.0;
         }
-        real_type tot_cl_p = tot_cl_in;
+        for (ordinal_type k = 0; k < 3; ++k) {
+          hcl_net(ibin, k) = 0.0;
+          nh3_net(ibin, k) = 0.0;
+        }
+        if (static_cast<ordinal_type>(jaerosolstate(ibin)) == mosaic.no_aerosol) return; // goto 40
 
-        // k-th form_electrolytes call; hcl_net holds what it added to gas(ihcl_g)
-        // before form_nacl's limit of gas(ihcl_g) at zero
+        // k-th form_electrolytes call
         const auto form_electrolytes_k = [&](const ordinal_type k, const ordinal_type jp,
                                              const real_type_2d_view_type& aer_curr,
                                              const real_type_2d_view_type& electrolyte,
                                              real_type& electrolyte_sum,
                                              const real_type_2d_view_type& epercent) {
-          const real_type hcl_old = gas_p(mosaic.ihcl_g);
-          const real_type tot_cl_old = tot_cl_p;
+          gas_p(mosaic.inh3_g) = 0.0;
+          gas_p(mosaic.ihcl_g) = 0.0;
+          // tot_cl_p records what form_nacl adds to tot_cl_in when it limits gas(ihcl_g) at zero
+          real_type tot_cl_p = 0.0;
           form_electrolytes(mosaic, static_cast<real_type>(jp), row(aer_curr, ibin),
                             row(aer_solid, ibin), row(aer_liquid, ibin), row(aer_total, ibin),
                             gas_p, row(store, ibin), row(electrolyte, ibin), total_species_p, tot_cl_p,
                             electrolyte_sum, row(epercent, ibin), aer_sum(ibin), row(aer_percent, ibin));
-          hcl_net(ibin, k) = gas_p(mosaic.ihcl_g) - hcl_old - (tot_cl_p - tot_cl_old);
+          nh3_net(ibin, k) = gas_p(mosaic.inh3_g);
+          // what the call adds to gas(ihcl_g), before form_nacl's limit of gas(ihcl_g) at zero
+          hcl_net(ibin, k) = gas_p(mosaic.ihcl_g) - tot_cl_p;
         };
 
         const ordinal_type phase = static_cast<ordinal_type>(jphase(ibin));
@@ -346,15 +355,14 @@
       }); // 40
       member.team_barrier();
 
-      // apply the particles' changes to gas in MOSAIC's particle order
+      // apply the particles' changes to gas in MOSAIC's order: by particle, then by call
+      // (gas(ihcl_g) is at least zero here, so checking the limit after every call is
+      // the same as MOSAIC checking it only in form_nacl)
       Kokkos::single(Kokkos::PerTeam(member), [&]() {
-        const real_type hno3_old = gas(mosaic.ihno3_g);
-        const real_type nh3_old  = gas(mosaic.inh3_g);
-        for (ordinal_type ibin = 0; ibin < nbin_a; ++ibin) {
-          if (static_cast<ordinal_type>(jaerosolstate(ibin)) == mosaic.no_aerosol) continue;
-          gas(mosaic.ihno3_g) = gas(mosaic.ihno3_g) + gas_bin(ibin, mosaic.ihno3_g) - hno3_old;
-          gas(mosaic.inh3_g)  = gas(mosaic.inh3_g)  + gas_bin(ibin, mosaic.inh3_g)  - nh3_old;
+        for (ordinal_type ibin = 0; ibin < nbin_a; ++ibin) { // (a particle without aerosol added zeros)
+          gas(mosaic.ihno3_g) = gas(mosaic.ihno3_g) + gas_bin(ibin, mosaic.ihno3_g);
           for (ordinal_type k = 0; k < 3; ++k) {
+            gas(mosaic.inh3_g) = gas(mosaic.inh3_g) + nh3_net(ibin, k);
             gas(mosaic.ihcl_g) = gas(mosaic.ihcl_g) + hcl_net(ibin, k);
             if (gas(mosaic.ihcl_g) < 0.0) { // as in form_nacl
               total_species(mosaic.ihcl_g) = total_species(mosaic.ihcl_g) - gas(mosaic.ihcl_g);

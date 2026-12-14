@@ -710,7 +710,8 @@
     aer_H = max(aer_H, 0.0);
 
     real_type mass_dry_a_loc = 0.0;
-    real_type vol_dry_a_loc  = 0.0;
+    // MOSAIC resets mass_dry_a here but not vol_dry_a, so the sum below adds to the old value
+    real_type vol_dry_a_loc  = vol_dry_a;
     for (int iaer = 0; iaer < mosaic.naer; ++iaer) {
       mass_dry_a_loc += aer_total(iaer) * mw_aer_mac(iaer);
       vol_dry_a_loc  += aer_total(iaer) * mw_aer_mac(iaer) / dens_aer_mac(iaer);
@@ -772,8 +773,7 @@
           epercent_solid, epercent_liquid, epercent_total,
           water_a, jphase, jhyst_leg);
         growth_factor = 1.0;
-        // mass_wet_a = mass_dry_a_loc;
-        vol_wet_a  = vol_dry_a_loc;
+        // (MOSAIC leaves mass_wet_a and vol_wet_a as they are here)
         return;
 
       } else if (iconverge_flux == 1) {

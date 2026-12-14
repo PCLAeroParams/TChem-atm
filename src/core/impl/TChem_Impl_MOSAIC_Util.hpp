@@ -513,6 +513,9 @@
         B = -B;
         thesign = -1.0;
       }
+      // As in MOSAIC: when A > 0, (-B/2) - sqrt(D) is negative, and its real power 1/3
+      // is NaN (Fortran's ** gives NaN too). So the result is NaN, and the caller's
+      // test mH > 0 is false, as in MOSAIC. Kept as is, to match MOSAIC.
       M = thesign*ats<real_type>::pow((-B/2.0) + ats<real_type>::sqrt(D), third);
       N = thesign*ats<real_type>::pow((-B/2.0) - ats<real_type>::sqrt(D), third);
       result = M + N - (p/3.0);

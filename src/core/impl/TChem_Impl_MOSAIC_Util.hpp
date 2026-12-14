@@ -254,8 +254,9 @@
              const real_type& T_K,
              real_type& Po) {
 
-    // Van't Hoff Equation
-    Po = Po_298*ats<real_type>::exp(-(DH/(RUNIV/1000))*(1.0/T_K - (1/298.15)));
+    // Van't Hoff Equation, with MOSAIC's constants: R = 8.314472e-3 kJ/mol/K, and
+    // 3.354016435e-3 for 1/298.15 (1/298.15 itself differs by 3e-13, which DH/R turns into 6e-9 in Po)
+    Po = Po_298*ats<real_type>::exp(-(DH/8.314472e-3)*(1.0/T_K - 3.354016435e-3));
   } // fn_Po
 
   KOKKOS_INLINE_FUNCTION static

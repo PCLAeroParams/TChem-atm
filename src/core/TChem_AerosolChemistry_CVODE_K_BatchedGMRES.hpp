@@ -221,9 +221,9 @@ struct SUNLinearSolverContent_BatchedGMRES
 
         ordinal_type scratch_level = 1;
         // Size scratch memory for RHS views, preconditioner buffer, and GMRES
-        // | ---`work`, carved in functor----||--------------handled by GMRES--------------|
-        //  *-------- rhs --------* *-precon-* *------------------GMRES--------------------*
-        // [ pw | y_shift | f_shift |   u    | resid. vector | working vector | mask | tmp ]
+        // | -------`work`, carved in functor-------||--------------handled by GMRES-------------|
+        // *----------- rhs ------------* *-precon-* *------------------GMRES--------------------*
+        // [ rhs work | y_shift | f_shift |   u    | resid. vector | working vector | mask | tmp ]
 
         // ---- RHS scratch memory -----        
         ordinal_type rhs_scratch_size = 

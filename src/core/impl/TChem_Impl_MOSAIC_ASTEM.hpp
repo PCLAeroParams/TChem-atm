@@ -1111,14 +1111,15 @@
 
     const real_type kelvin_toler = (RH_pc <= 99.0) ? 1.0e-4 : 1.0e-8;
 
-    real_type aer_H =   2.0*aer_total(mosaic.iso4_a)
-                      +     aer_total(mosaic.ino3_a)
-                      +     aer_total(mosaic.icl_a)
-                      +     aer_total(mosaic.imsa_a)
-                      + 2.0*aer_total(mosaic.ico3_a)
-                      - 2.0*aer_total(mosaic.ica_a)
-                      -     aer_total(mosaic.ina_a)
-                      -     aer_total(mosaic.inh4_a);
+    // grouped as in MOSAIC: (anions) - (cations)
+    real_type aer_H = (2.0*aer_total(mosaic.iso4_a) +
+                           aer_total(mosaic.ino3_a) +
+                           aer_total(mosaic.icl_a)  +
+                           aer_total(mosaic.imsa_a) +
+                       2.0*aer_total(mosaic.ico3_a)) -
+                      (2.0*aer_total(mosaic.ica_a)  +
+                           aer_total(mosaic.ina_a)  +
+                           aer_total(mosaic.inh4_a));
     aer_H = max(aer_H, 0.0);
 
     mass_dry_a = 0.0;

@@ -1,11 +1,23 @@
-#pragma once
+#ifndef __TCHEM_IMPL_MULTIPHASERHSFUNCTOR_HPP__
+#define __TCHEM_IMPL_MULTIPHASERHSFUNCTOR_HPP__
 // MultiphaseRHSFunctor constructs per-system problems via MultiphaseRHSFunctor::team_slice()
 // and the corresponding system RHS f(x) can be evaluated via its operator() method.
 // This is used by the BatchedGMRES solver and its matrix-free method (JacvecFDTeam) to 
 // construct linear systems for each team.
+//
+// NOTE (SF 12/2/26): If RHS structs are refactored to operate through instantiation, 
+// then the per-system slicing this struct conducts could be folded into RHS structs. 
+// This slicing would then be mirrored by a slicing routine for the RHS data (for the
+// SIMPOL RHS, the RHS data slicing doesnt really matter because the rhs data is just
+// amcd and kmcd, and those are shared across all systems--however, for a more complex
+// RHS like MOSAIC, the rhs data per system varies since we need to pass views for the 
+// kelvin effect within each system/particle/gas species, activity coefficients, 
+// equilibrium constants that vary with temperature, etc.) 
+//
 #include <Kokkos_Core.hpp>
 #include "TChem.hpp"   // TChem::Impl::StateVector, Tines views, ordinal_type, etc.
-#include "TChem_Impl_Aerosol_RHS.hpp"
+#include "TChem_Impl_Aerosol_RHS.hpp" // better place for this?
+#include "TChem_Impl_MultiphaseRHS_MOSAIC.hpp" 
 
 namespace TChem {
 namespace Impl {
@@ -104,3 +116,5 @@ struct MultiphaseRHSFunctor {
 
 } // namespace Impl
 } // namespace TChem
+
+#endif

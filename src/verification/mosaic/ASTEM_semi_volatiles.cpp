@@ -130,6 +130,7 @@ void ASTEM_semi_volatiles(Ensemble *ensemble) {
     real_type_2d_view gas_bin("gas_bin", nbin_a, mmd.ngas_volatile);
     real_type_2d_view total_species_bin("total_species_bin", nbin_a, mmd.ngas_volatile);
     real_type_2d_view hcl_net("hcl_net", nbin_a, 3);
+    real_type_2d_view nh3_net("nh3_net", nbin_a, 3);
     real_type_1d_view aer_sum("aer_sum", nbin_a);
 
     std::string profile_name = "Verification_test_ASTEM_semi_volatiles";
@@ -161,7 +162,7 @@ void ASTEM_semi_volatiles(Ensemble *ensemble) {
         integrate_liquid, volatile_s, h_s_i_m, idry_case3a, sfc_a, store, aer_percent, na, nc,
         xeq_a, xeq_c, na_Ma, nc_Mc, molalities, xmol, log_gam, jsalt_present, hsalt, phi_salt,
         phi_salt_old, phi_bar, alpha_salt, sat_ratio, flux_sl, frac_salt_solid, frac_salt_liq,
-        eleliquid, tau_p, tau_d, gas_bin, total_species_bin, hcl_net, aer_sum,
+        eleliquid, tau_p, tau_d, gas_bin, total_species_bin, hcl_net, nh3_net, aer_sum,
         cumul_steps_ASTEM_team, isteps_ASTEM_max_team, jASTEM_fail_team, ieqblm_ASTEM_team,
         isteps_ASTEM_team);
       Kokkos::single(Kokkos::PerTeam(member), [&]() {

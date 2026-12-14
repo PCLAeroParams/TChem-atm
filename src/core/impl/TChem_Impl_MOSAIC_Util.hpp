@@ -100,7 +100,8 @@
     Po_soa(mosaic.ilim2_g) = Po;
 
     real_type sat_factor = 0.5; // = 1.0 for original SORGAM parameters
-    for (ordinal_type iv = 0; iv < mosaic.ngas_volatile; iv++) {
+    // only the SOA species, as in MOSAIC; the other entries of sat_soa keep their values
+    for (ordinal_type iv = mosaic.iaro1_g; iv < mosaic.ngas_volatile; iv++) {
       sat_soa(iv) = sat_factor * 1.0e9*Po_soa(iv)/(RUNIV*T_K); // [nmol/m^3(air)]
     }
 
@@ -254,8 +255,9 @@
              const real_type& T_K,
              real_type& Po) {
 
-    // Van't Hoff Equation
-    Po = Po_298*ats<real_type>::exp(-(DH/(RUNIV/1000))*(1.0/T_K - (1/298.15)));
+    // Van't Hoff Equation, with MOSAIC's constants: R = 8.314472e-3 kJ/mol/K, and
+    // 3.354016435e-3 for 1/298.15 (1/298.15 itself differs by 3e-13, which DH/R turns into 6e-9 in Po)
+    Po = Po_298*ats<real_type>::exp(-(DH/8.314472e-3)*(1.0/T_K - 3.354016435e-3));
   } // fn_Po
 
   KOKKOS_INLINE_FUNCTION static
@@ -480,7 +482,7 @@
                         real_type& kelvin) {
 
     volume_a   = vol_wet_a; // [cc/cc(air)]
-    DpmV       = ats<real_type>::pow(6.0*volume_a / (num_a*3.14159265358979),
+    DpmV       = ats<real_type>::pow(6.0*volume_a / (num_a*3.1415926),
                                      1.0/3.0); // [cm]
     sigma_soln = sigma_water + 49.0*(1.0 - aH2O_a); // [dyn/cm]
     real_type term = 72.0*sigma_soln / (8.3144e7*T_K*DpmV);
@@ -511,6 +513,9 @@
         B = -B;
         thesign = -1.0;
       }
+      // As in MOSAIC: when A > 0, (-B/2) - sqrt(D) is negative, and its real power 1/3
+      // is NaN (Fortran's ** gives NaN too). So the result is NaN, and the caller's
+      // test mH > 0 is false, as in MOSAIC. Kept as is, to match MOSAIC.
       M = thesign*ats<real_type>::pow((-B/2.0) + ats<real_type>::sqrt(D), third);
       N = thesign*ats<real_type>::pow((-B/2.0) - ats<real_type>::sqrt(D), third);
       result = M + N - (p/3.0);

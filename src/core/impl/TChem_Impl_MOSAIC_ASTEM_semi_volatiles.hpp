@@ -104,6 +104,7 @@
                             const real_type_2d_view_type& gas_bin,                // work (nbin_a, ngas_volatile)
                             const real_type_2d_view_type& total_species_bin,      // work (nbin_a, ngas_volatile)
                             const real_type_2d_view_type& hcl_net,                // work (nbin_a, 3)
+                            const real_type_2d_view_type& nh3_net,                // work (nbin_a, 3)
                             const real_type_1d_view_type& aer_sum,                // work (nbin_a)
                             real_type& cumul_steps_ASTEM,                         // thread-private
                             real_type& isteps_ASTEM_max,                          // thread-private
@@ -111,6 +112,8 @@
                             real_type& ieqblm_ASTEM,                              // thread-private
                             real_type& isteps_ASTEM) {                            // thread-private
 
+    // local variables
+    // (MOSAIC module scalars that the flux routines set before they use them)
     real_type Keq_nh4no3 = 0.0, Keq_nh4cl = 0.0, kelvin_nh4no3 = 0.0, kelvin_nh4cl = 0.0;
     real_type Keq_nh4no3_0 = 0.0, Keq_nh4cl_0 = 0.0, phi_nh4no3_s = 0.0, phi_nh4cl_s = 0.0;
     real_type dtmax = 0.0, t_new = 0.0, t_old = 0.0, t_out = 0.0;
@@ -227,33 +230,22 @@
       for (ordinal_type iv = 1; iv < 4; ++iv) { // do 20 iv = 2, 4
         real_type sum1 = 0.0, sum2 = 0.0, sum3 = 0.0, sum4a = 0.0, sum4b = 0.0;
 
-        Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
-          [&](const ordinal_type ibin, real_type& sum) {
-            if (static_cast<ordinal_type>(jaerosolstate(ibin)) == mosaic.no_aerosol) return; // goto 21
-            sum = sum + aer_liquid(ibin, iv)/
-                  (1.0 + dtmax*kg(ibin, iv)*Heff(ibin, iv)*integrate_liquid(ibin, iv));
-          }, sum1);
-        Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
-          [&](const ordinal_type ibin, real_type& sum) {
-            if (static_cast<ordinal_type>(jaerosolstate(ibin)) == mosaic.no_aerosol) return; // goto 21
-            sum = sum + kg(ibin, iv)*integrate_liquid(ibin, iv)/
-                  (1.0 + dtmax*kg(ibin, iv)*Heff(ibin, iv)*integrate_liquid(ibin, iv));
-          }, sum2);
-        Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
-          [&](const ordinal_type ibin, real_type& sum) {
-            if (static_cast<ordinal_type>(jaerosolstate(ibin)) == mosaic.no_aerosol) return; // goto 21
-            sum = sum + aer_solid(ibin, iv);
-          }, sum3);
-        Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
-          [&](const ordinal_type ibin, real_type& sum) {
-            if (static_cast<ordinal_type>(jaerosolstate(ibin)) == mosaic.no_aerosol) return; // goto 21
-            if (flux_s(ibin, iv) > 0.0) sum = sum + dtmax*flux_s(ibin, iv);
-          }, sum4a);
-        Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
-          [&](const ordinal_type ibin, real_type& sum) {
-            if (static_cast<ordinal_type>(jaerosolstate(ibin)) == mosaic.no_aerosol) return; // goto 21
-            if (flux_s(ibin, iv) < 0.0) sum = sum + min(h_s_i_m(ibin, iv), dtmax)*flux_s(ibin, iv);
-          }, sum4b);
+        // the sums of do 21. Every thread adds the particles in MOSAIC's order,
+        // so every thread gets MOSAIC's sums, whatever the team size.
+        for (ordinal_type ibin = 0; ibin < nbin_a; ++ibin) { // do 21
+          if (static_cast<ordinal_type>(jaerosolstate(ibin)) == mosaic.no_aerosol) continue; // goto 21
+          sum1 = sum1 + aer_liquid(ibin, iv)/
+                 (1.0 + dtmax*kg(ibin, iv)*Heff(ibin, iv)*integrate_liquid(ibin, iv));
+          sum2 = sum2 + kg(ibin, iv)*integrate_liquid(ibin, iv)/
+                 (1.0 + dtmax*kg(ibin, iv)*Heff(ibin, iv)*integrate_liquid(ibin, iv));
+          sum3 = sum3 + aer_solid(ibin, iv);
+          if (flux_s(ibin, iv) > 0.0) {
+            sum4a = sum4a + dtmax*flux_s(ibin, iv);
+          } else if (flux_s(ibin, iv) < 0.0) {
+            sum4b = sum4b + min(h_s_i_m(ibin, iv), dtmax)*flux_s(ibin, iv);
+          }
+        }
+        member.team_barrier(); // every thread has read the old aer_solid
 
         // the solid-phase update of do 21, after the sums have read the old aer_solid
         Kokkos::parallel_for(Kokkos::TeamVectorRange(member, nbin_a), [&](const ordinal_type ibin) {
@@ -285,34 +277,42 @@
         member.team_barrier();
       } // 20
 
-      // Update the particles. form_electrolytes only adds to gas, so each particle
-      // works on its own copy of gas and the changes are applied in order below.
+      // Update the particles. form_electrolytes only adds to gas (form_nacl also limits
+      // gas(ihcl_g) at zero), and each call adds at most once to each gas. So each call
+      // records what it adds, starting from zero (0 + x is exact), and the records are
+      // added to gas in MOSAIC's order below, which gives MOSAIC's gas exactly.
+      // HNO3: only jsolid calls add to it (degas_hno3), and a particle has at most one,
+      // so gas_bin(ibin, ihno3_g) holds it. NH3 and HCl: nh3_net and hcl_net, per call.
       Kokkos::parallel_for(Kokkos::TeamVectorRange(member, nbin_a), [&](const ordinal_type ibin) { // do 40
-        for (ordinal_type k = 0; k < 3; ++k) hcl_net(ibin, k) = 0.0;
-        if (static_cast<ordinal_type>(jaerosolstate(ibin)) == mosaic.no_aerosol) return; // goto 40
-
         const auto gas_p = row(gas_bin, ibin);
         const auto total_species_p = row(total_species_bin, ibin);
         for (ordinal_type iv = 0; iv < mosaic.ngas_volatile; ++iv) {
-          gas_p(iv) = gas(iv);
-          total_species_p(iv) = total_species(iv);
+          gas_p(iv) = 0.0;
+          total_species_p(iv) = 0.0;
         }
-        real_type tot_cl_p = tot_cl_in;
+        for (ordinal_type k = 0; k < 3; ++k) {
+          hcl_net(ibin, k) = 0.0;
+          nh3_net(ibin, k) = 0.0;
+        }
+        if (static_cast<ordinal_type>(jaerosolstate(ibin)) == mosaic.no_aerosol) return; // goto 40
 
-        // k-th form_electrolytes call; hcl_net holds what it added to gas(ihcl_g)
-        // before form_nacl's limit of gas(ihcl_g) at zero
+        // k-th form_electrolytes call
         const auto form_electrolytes_k = [&](const ordinal_type k, const ordinal_type jp,
                                              const real_type_2d_view_type& aer_curr,
                                              const real_type_2d_view_type& electrolyte,
                                              real_type& electrolyte_sum,
                                              const real_type_2d_view_type& epercent) {
-          const real_type hcl_old = gas_p(mosaic.ihcl_g);
-          const real_type tot_cl_old = tot_cl_p;
+          gas_p(mosaic.inh3_g) = 0.0;
+          gas_p(mosaic.ihcl_g) = 0.0;
+          // tot_cl_p records what form_nacl adds to tot_cl_in when it limits gas(ihcl_g) at zero
+          real_type tot_cl_p = 0.0;
           form_electrolytes(mosaic, static_cast<real_type>(jp), row(aer_curr, ibin),
                             row(aer_solid, ibin), row(aer_liquid, ibin), row(aer_total, ibin),
                             gas_p, row(store, ibin), row(electrolyte, ibin), total_species_p, tot_cl_p,
                             electrolyte_sum, row(epercent, ibin), aer_sum(ibin), row(aer_percent, ibin));
-          hcl_net(ibin, k) = gas_p(mosaic.ihcl_g) - hcl_old - (tot_cl_p - tot_cl_old);
+          nh3_net(ibin, k) = gas_p(mosaic.inh3_g);
+          // what the call adds to gas(ihcl_g), before form_nacl's limit of gas(ihcl_g) at zero
+          hcl_net(ibin, k) = gas_p(mosaic.ihcl_g) - tot_cl_p;
         };
 
         const ordinal_type phase = static_cast<ordinal_type>(jphase(ibin));
@@ -355,15 +355,14 @@
       }); // 40
       member.team_barrier();
 
-      // apply the particles' changes to gas in MOSAIC's particle order
+      // apply the particles' changes to gas in MOSAIC's order: by particle, then by call
+      // (gas(ihcl_g) is at least zero here, so checking the limit after every call is
+      // the same as MOSAIC checking it only in form_nacl)
       Kokkos::single(Kokkos::PerTeam(member), [&]() {
-        const real_type hno3_old = gas(mosaic.ihno3_g);
-        const real_type nh3_old  = gas(mosaic.inh3_g);
-        for (ordinal_type ibin = 0; ibin < nbin_a; ++ibin) {
-          if (static_cast<ordinal_type>(jaerosolstate(ibin)) == mosaic.no_aerosol) continue;
-          gas(mosaic.ihno3_g) = gas(mosaic.ihno3_g) + gas_bin(ibin, mosaic.ihno3_g) - hno3_old;
-          gas(mosaic.inh3_g)  = gas(mosaic.inh3_g)  + gas_bin(ibin, mosaic.inh3_g)  - nh3_old;
+        for (ordinal_type ibin = 0; ibin < nbin_a; ++ibin) { // (a particle without aerosol added zeros)
+          gas(mosaic.ihno3_g) = gas(mosaic.ihno3_g) + gas_bin(ibin, mosaic.ihno3_g);
           for (ordinal_type k = 0; k < 3; ++k) {
+            gas(mosaic.inh3_g) = gas(mosaic.inh3_g) + nh3_net(ibin, k);
             gas(mosaic.ihcl_g) = gas(mosaic.ihcl_g) + hcl_net(ibin, k);
             if (gas(mosaic.ihcl_g) < 0.0) { // as in form_nacl
               total_species(mosaic.ihcl_g) = total_species(mosaic.ihcl_g) - gas(mosaic.ihcl_g);
@@ -415,9 +414,8 @@
   // part of ASTEM: computes max time step for gas-aerosol integration
   //
   // Every thread of the team calls this routine. The loops over particles
-  // (ibin) are spread over the team, and the sums over particles are team
-  // reductions, whose results every thread receives.
-  // part of ASTEM: computes max time step for gas-aerosol integration
+  // (ibin) are spread over the team, except the sums over particles: every
+  // thread adds the particles in MOSAIC's order, so every thread gets MOSAIC's sums.
   template<typename MemberType>
   KOKKOS_INLINE_FUNCTION static
   void ASTEM_calculate_dtmax(const MemberType& member,
@@ -442,6 +440,7 @@
                              const real_type_2d_view_type& h_s_i_m,            // (nbin_a, ngas_volatile)
                              real_type& dtmax) {
 
+    // local variables
     real_type h_gas, h_sub_max, h_gas_i, h_gas_l, h_gas_s, sum_kg_phi, sumflux_s;
 
     h_sub_max = 60.0; // sec
@@ -456,12 +455,11 @@
     for (ordinal_type iv = 1; iv < mosaic.ngas_ioa; ++iv) {
       h_gas_i = 1.e16;
       sumflux_s = 0.0;
-      Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
-        [&](const ordinal_type ibin, real_type& sum) {
-          if (flux_s(ibin, iv) > 0.0) {
-            sum = sum + flux_s(ibin, iv);
-          }
-        }, sumflux_s);
+      for (ordinal_type ibin = 0; ibin < nbin_a; ++ibin) {
+        if (flux_s(ibin, iv) > 0.0) {
+          sumflux_s = sumflux_s + flux_s(ibin, iv);
+        }
+      }
 
       if (sumflux_s > 0.0) {
         h_gas_i = 0.1*gas(iv)/sumflux_s;
@@ -477,12 +475,11 @@
     for (ordinal_type iv = 1; iv < mosaic.ngas_ioa; ++iv) {
       h_gas_i = 1.e16;
       sum_kg_phi = 0.0;
-      Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
-        [&](const ordinal_type ibin, real_type& sum) {
-          if (integrate_liquid(ibin, iv) == 1.0) { // mYES
-            sum = sum + ats<real_type>::abs(phi_volatile_l(ibin, iv))*kg(ibin, iv);
-          }
-        }, sum_kg_phi);
+      for (ordinal_type ibin = 0; ibin < nbin_a; ++ibin) {
+        if (integrate_liquid(ibin, iv) == 1.0) { // mYES
+          sum_kg_phi = sum_kg_phi + ats<real_type>::abs(phi_volatile_l(ibin, iv))*kg(ibin, iv);
+        }
+      }
 
       if (sum_kg_phi > 0.0) {
         h_gas_i = mosaic.alpha_astem/sum_kg_phi;
@@ -511,26 +508,14 @@
 
     // next calculate weighted avg_df_gas_s
     for (ordinal_type iv = 1; iv < mosaic.ngas_ioa; ++iv) {
-      // one team reduction per sum
       real_type sum_bin = 0.0, sum_vdf = 0.0, sum_vol = 0.0;
-      Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
-        [&](const ordinal_type ibin, real_type& sum) {
-          if (flux_s(ibin, iv) < 0.0) { // aer -> gas
-            sum = sum + 1.0;
-          }
-        }, sum_bin);
-      Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
-        [&](const ordinal_type ibin, real_type& sum) {
-          if (flux_s(ibin, iv) < 0.0) { // aer -> gas
-            sum = sum + volatile_s(ibin, iv)*df_gas_s(ibin, iv);
-          }
-        }, sum_vdf);
-      Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
-        [&](const ordinal_type ibin, real_type& sum) {
-          if (flux_s(ibin, iv) < 0.0) { // aer -> gas
-            sum = sum + volatile_s(ibin, iv);
-          }
-        }, sum_vol);
+      for (ordinal_type ibin = 0; ibin < nbin_a; ++ibin) {
+        if (flux_s(ibin, iv) < 0.0) { // aer -> gas
+          sum_bin = sum_bin + 1.0;
+          sum_vdf = sum_vdf + volatile_s(ibin, iv)*df_gas_s(ibin, iv);
+          sum_vol = sum_vol + volatile_s(ibin, iv);
+        }
+      }
 
       Kokkos::single(Kokkos::PerTeam(member), [&]() {
         sum_bin_s(iv) = sum_bin;

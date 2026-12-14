@@ -10,9 +10,9 @@ class Object(object):
 settings = Object()
 # Input is stored here.
 input = Object()
-input.Po_298=[[  0.57000000000000003E-004],]
+input.Po_298=[[  0.10000000000000000E+002],]
 input.DH=[[  0.15600000000000000E+003],]
 input.T_K=[[  0.29142360000000002E+003],]
 # Output data is stored here.
 output = Object()
-output.Po=[[  0.13336158741361887E-004],]
+output.Po=[[  0.23398699106538454E+001],]

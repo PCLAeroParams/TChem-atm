@@ -41,6 +41,26 @@ struct MosaicModelData {
     const ordinal_type ilim1_g  = 11; // soa
     const ordinal_type ilim2_g  = 12; // soa
   
+
+    // CBM-Z gas species indices in cnn that MOSAIC's gases map to (MOSAIC's init_data_modules)
+    const ordinal_type kh2so4 = 0;
+    const ordinal_type khno3  = 1;
+    const ordinal_type khcl   = 2;
+    const ordinal_type knh3   = 3;
+    const ordinal_type karo1  = 32; // soa prec 1
+    const ordinal_type karo2  = 33; // soa prec 2
+    const ordinal_type kalk1  = 34; // soa prec 3
+    const ordinal_type kole1  = 35; // soa prec 4
+    const ordinal_type kapi1  = 36; // soa prec 5
+    const ordinal_type kapi2  = 37; // soa prec 6
+    const ordinal_type klim1  = 38; // soa prec 7
+    const ordinal_type klim2  = 39; // soa prec 8
+    const ordinal_type kmsa   = 67;
+    // number of CBM-Z gas species: ngas_com + ngas_urb + ngas_bio + ngas_mar (MOSAIC's module_data_mosaic_main)
+    const ordinal_type ngas_max = 40 + 19 + 7 + 11;
+    // Avogadro's number as MOSAIC sets it (init_data_modules)
+    const real_type avogad = 6.02217e+23;
+
     // set aerosol indices
     // aer (local): used for total species
     const ordinal_type iso4_a  = 0;   // <-> ih2so4_g

@@ -23,6 +23,7 @@ Sandia National Laboratories, New Mexico/Livermore, NM/CA, USA
 #include <TChem_KineticModelData.hpp>
 #include <TChem_KineticModelNCAR_ConstData.hpp>
 #include <TChem_AerosolModelData.hpp>
+#include <TChem_Impl_MOSAIC_ModelData.hpp> // TODO include this here or elsewhere?
 #include <TChem_Util.hpp>
 
 namespace TChem {
@@ -76,6 +77,8 @@ public:
    TChem::AerosolModelData _amd;
    TChem::AerosolModel_ConstData<host_device_type> _amcd_host;
    TChem::AerosolModel_ConstData<device_type> _amcd_device;
+   // unique_ptr allows avoiding mmd allocation when driver is created
+   std::unique_ptr<TChem::Impl::MosaicModelData<device_type>> _mosaic_model_data; 
    std::string _multiphase_rhs_typename;
    void createAerosolModel(const std::string &aero_file);
    void createAerosolModelConstData();
@@ -88,12 +91,13 @@ public:
    real_type getAerosolSpeciesMW(int *index);
    real_type getAerosolSpeciesKappa(int *index);
 
-   // Persistent device work views (allocated once, reused each timestep)
+   // Persistent device work views (allocated once, reused each timestep) ------
    real_type_2d_view_device _state_device;
    real_type_2d_view_device _number_conc_device;
    real_type_2d_view_device _const_tracers_device;
    real_type_1d_view_device _temperature_device;
    real_type_1d_view_device _pressure_device;
+   // Preconditioner views
    real_type_3d_view_device _Jgg_device;
    real_type_4d_view_device _Jgp_device;
    real_type_4d_view_device _Jpg_device;
@@ -101,6 +105,14 @@ public:
    real_type_4d_view_device _D_device;
    real_type_3d_view_device _S_device;
    real_type_4d_view_device _W_device;
+   // Integration step views (data held fixed across each doTimestep call)
+   real_type_3d_view_device _mosaic_kel;  // Kelvin effect term per system/particle/species
+   real_type_3d_view_device _mosaic_kg;   // Mass transfer coeff per system/particle/species
+   real_type_2d_view_device _mosaic_aH2O_a;  // Aerosol water per system/particle
+   real_type_2d_view_device _mosaic_Keq_ll; // Equil const for liquid-liquid reactions
+   real_type_2d_view_device _mosaic_Keq_gl; // Equil const for gas-liquid reactions
+   real_type_3d_view_device _mosaic_log_gamZ; // logarithm of electrolyte activity coeffs
+   real_type_2d_view_device _mosaic_XT_monitor; // sulfate ratio per system/particle (require regime (sulfate poor/rich) remains constant throughout integration step)
    void createDeviceWorkViews();
    template <typename RHSType> void createDeviceWorkViewsImpl();
 

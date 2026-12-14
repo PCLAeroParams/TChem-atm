@@ -277,8 +277,8 @@ SET(TEST_BASELINE
     form_namsa_output_ts_0
     form_nano3_output_ts_0
     degas_nh3_output_ts_0
-    degas_hcl_output_ts_0
     degas_hno3_output_ts_0
+    degas_hcl_output_ts_0
     form_hcl_output_ts_0
     form_hno3_output_ts_0
     form_msa_output_ts_0
@@ -395,8 +395,8 @@ set(ERROR_THRESHOLDS
     ${DEFAULT_TOL} # form_namsa_output_ts_0
     ${DEFAULT_TOL} # form_nano3_output_ts_0
     ${DEFAULT_TOL} # degas_nh3_output_ts_0
-    ${DEFAULT_TOL} # degas_hcl_output_ts_0
     ${DEFAULT_TOL} # degas_hno3_output_ts_0
+    ${DEFAULT_TOL} # degas_hcl_output_ts_0
     ${DEFAULT_TOL} # form_hcl_output_ts_0
     ${DEFAULT_TOL} # form_hno3_output_ts_0
     ${DEFAULT_TOL} # form_msa_output_ts_0
@@ -425,7 +425,7 @@ set(ERROR_THRESHOLDS
     ${DEFAULT_TOL} # MESA_flux_salt_output_ts_0
     ${DEFAULT_TOL} # aerosol_phase_state_output_ts_0
     ${DEFAULT_TOL} # calculate_kelvin_output_ts_0
-    1e-7 # ASTEM_non_volatiles_output_ts_0 (Skywalker writes 10 digits; the L1 norm adds kel's rounding over 22 particles to 7e-8)
+    1e-7 # ASTEM_non_volatiles_output_ts_0
     ${DEFAULT_TOL} # cubic_output_ts_0
     ${DEFAULT_TOL} # ASTEM_flux_dry_case1_output_ts_0
     ${DEFAULT_TOL} # ASTEM_flux_dry_case2_output_ts_0
@@ -469,12 +469,12 @@ set(ERROR_THRESHOLDS
     ${DEFAULT_TOL} # aerosol_phase_state_mixed_output_ts_0
     ${DEFAULT_TOL} # MESA_estimate_eleliquid_camsa2_output_ts_0
     ${DEFAULT_TOL} # ASTEM_non_volatiles_perturbed_output_ts_0
-    1e-7 # ASTEM_output_ts_0 (Skywalker writes 10 digits; the L1 norm adds kel's rounding over 22 particles to 7e-8)
+    1e-7 # ASTEM_output_ts_0 
     ${DEFAULT_TOL} # ASTEM_perturbed_output_ts_0
-    1e-7 # MOSAIC_dynamic_solver_output_ts_0 (Skywalker writes 10 digits; the L1 norm adds up kel's rounding over all particles, as for ASTEM)
+    1e-7 # MOSAIC_dynamic_solver_output_ts_0 
     ${DEFAULT_TOL} # MOSAIC_dynamic_solver_perturbed_output_ts_0
-    1e-7 # MOSAIC_BOX_output_ts_0 (Skywalker writes 10 digits, as for MOSAIC_dynamic_solver; also, fn_Po uses 1/298.15 where MOSAIC uses 3.354016435e-3, a 6e-9 difference that SOA partitioning raises to about 5e-8)
-    1e-7 # MOSAIC_BOX_perturbed_output_ts_0 (the same, for its 18 particles)
+    1e-7 # MOSAIC_BOX_output_ts_0
+    1e-7 # MOSAIC_BOX_perturbed_output_ts_0
 )
 
 foreach(input tol baseline IN ZIP_LISTS TEST_LIST ERROR_THRESHOLDS TEST_BASELINE)
@@ -493,5 +493,9 @@ foreach(input tol baseline IN ZIP_LISTS TEST_LIST ERROR_THRESHOLDS TEST_BASELINE
             True 
             ${tol}
             )
+
+  # The validation reads the run's output: run it only after the run succeeds
+  SET_TESTS_PROPERTIES(run_${input} PROPERTIES FIXTURES_SETUP run_${input})
+  SET_TESTS_PROPERTIES(validate_${input} PROPERTIES FIXTURES_REQUIRED run_${input})
 
 endforeach()

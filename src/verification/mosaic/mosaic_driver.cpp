@@ -236,7 +236,9 @@ void ASTEM_dtmax_soa(Ensemble *ensemble);
 void ASTEM_secondary_organics(Ensemble *ensemble);
 
 void ASTEM(Ensemble *ensemble);
+
 void MOSAIC_dynamic_solver(Ensemble *ensemble);
+
 void MOSAIC_BOX(Ensemble *ensemble);
 
 int main(int argc, char **argv) {

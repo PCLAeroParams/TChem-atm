@@ -35,16 +35,17 @@ struct MultiphaseRHS_MOSAIC
 
     // RHS data set at the start of each integration step
     struct step_data_type {
-        real_type_3d_view_type kel; // dim(n_systems, n_particles, n_condensible_gases)
-        real_type_3d_view_type kg;  // dim(n_systems, n_particles, n_condensible_gases)
-        real_type_2d_view_type aH2O_a;  // dim(n_systems, n_particles)
-        real_type_2d_view_type Keq_ll;  // dim(n_systems, n_ll_rxns=3) 
-        real_type_2d_view_type Keq_gl; // dim(n_systems, n_gl_rxns=4)
-        real_type_3d_view_type log_gamZ; // dim(n_systems, nelectrolyte, nelectrolyte)
+        real_type_3d_view_type kel;         // dim(n_systems, n_particles, n_condensible_gases)
+        real_type_3d_view_type kg;          // dim(n_systems, n_particles, n_condensible_gases)
+        real_type_2d_view_type aH2O_a;      // dim(n_systems, n_particles)
+        real_type_2d_view_type Keq_ll;      // dim(n_systems, n_ll_rxns=3) 
+        real_type_2d_view_type Keq_gl;      // dim(n_systems, n_gl_rxns=4)
+        real_type_3d_view_type log_gamZ;    // dim(n_systems, nelectrolyte, nelectrolyte)
         real_type_2d_view_type XT_monitor;  // dim(n_systems, n_particles)
     };
 
-    // front-facing, RHS data object
+    // RHS data object (used as a generic data container by functions that call RHS
+    // like RHS Functor, Preconditioner, etc to size RHS scratch work view)
     struct data_type {
         kinetic_model_data_type kmcd;
         aerosol_model_data_type amcd;
@@ -212,9 +213,9 @@ struct MultiphaseRHS_MOSAIC
             auto MDRH_T = real_type_1d_view_type(team_wptr, MDRH_T_size);
             team_wptr += MDRH_T_size;
             auto gas_isys = real_type_1d_view_type(team_wptr, ngas_volatile);
-            team_wptr += gas_size;
+            team_wptr += gas_isys_size;
             auto gas_buffer = real_type_1d_view_type(team_wptr, ngas_volatile);
-            team_wptr += gas_size;
+            team_wptr += gas_isys_size;
 
             real_type Kp_nh3;
             real_type Kp_nh4no3;
@@ -623,6 +624,10 @@ struct MultiphaseRHS_MOSAIC
                     )
     {   
 
+        if (n_particles_rhs > rhs_data.amcd.nParticles) {
+        Kokkos::abort("n_particles_rhs exceeds amcd.nParticles");
+        }
+
         ordinal_type i_sys = member.league_rank();
 
         real_type_2d_view_type kel_isys = Kokkos::subview(rhs_data.step_data.kel, i_sys, 
@@ -724,6 +729,10 @@ struct MultiphaseRHS_MOSAIC
                         const ordinal_type n_particles_rhs
                         )
     {   
+        
+        if (n_particles_rhs > rhs_data.amcd.nParticles) {
+            Kokkos::abort("n_particles_rhs exceeds amcd.nParticles");
+        }
 
         // set omega(rhs) to zero
         Kokkos::parallel_for(Kokkos::TeamVectorRange(member, omega.extent(0)),
@@ -754,9 +763,7 @@ struct MultiphaseRHS_MOSAIC
                     )
     {   
 
-        const auto& amcd = rhs_data.amcd;
-
-        if (n_particles_rhs > amcd.nParticles) {
+        if (n_particles_rhs > rhs_data.amcd.nParticles) {
             Kokkos::abort("n_particles_rhs exceeds amcd.nParticles");
         }
 

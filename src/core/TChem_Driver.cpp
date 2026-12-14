@@ -26,7 +26,7 @@ Sandia National Laboratories, New Mexico/Livermore, NM/CA, USA
 #include "TChem.hpp"
 #include "TChem_KineticModelNCAR_ConstData.hpp"
 #include "TChem_CommandLineParser.hpp"
-#include "TChem_Impl_MultiphaseRHSFunctor.hpp"
+#include "TChem_Impl_MultiphaseRHSFunctor.hpp" // includes RHS types
 #include "TChem_AerosolChemistry_CVODE_K_BatchedGMRES.hpp" // SUNLinearSolverContent_BatchedGMRES
 
 using real_type = TChem::real_type;
@@ -272,10 +272,7 @@ void TChem::Driver::createDeviceWorkViews() {
     createDeviceWorkViewsImpl<TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>>();
   }
   else if (_multiphase_rhs_typename == "MOSAIC"){
-    fprintf(stderr, "TChem error: MOSAIC RHS not implemented\n");
-    exit(1);
-    // TODO add type
-    //createDeviceWorkViewsImpl<MOSAIC_RHS_Type>();
+    createDeviceWorkViewsImpl<TChem::Impl::MultiphaseRHS_MOSAIC<real_type, device_type>>();
   }
   else { // invalid rhs type
       fprintf(stderr, "TChem error: Invalid multiphase RHS type %s\n", 
@@ -296,10 +293,10 @@ void TChem::Driver::createDeviceWorkViewsImpl() {
   _n_particles_track_device =
       ordinal_type_1d_view_device("n_particles_track_device", _nBatch);
 
+  const ordinal_type n_active_gas_species = _kmcd_host.nSpec - _kmcd_host.nConstSpec;
+  const ordinal_type n_condensible_gas_species = RHSType::getNumberCondensibleGases(_amcd_device); // note AMCD has to know the condensible species, must be specfied at ingest and amcd setup
   // Preconditioner-related views
   if (_ls_precon) {
-    const ordinal_type n_active_gas_species = _kmcd_host.nSpec - _kmcd_host.nConstSpec;
-    const ordinal_type n_condensible_gas_species = RHSType::getNumberCondensibleGases(_amcd_device); // note AMCD has to know the condensible species, must be specfied at ingest and amcd setup
     // Jacobian blocks
     _Jgg_device = real_type_3d_view_device("Jgg_device", _nBatch, n_active_gas_species, n_active_gas_species);
     _Jgp_device = real_type_4d_view_device("Jgp_device", _nBatch, _amcd_host.nParticles, n_condensible_gas_species, _amcd_host.nSpec);
@@ -312,8 +309,29 @@ void TChem::Driver::createDeviceWorkViewsImpl() {
     _W_device = real_type_4d_view_device("W_device", _nBatch, _amcd_host.nParticles, _amcd_host.nSpec, n_condensible_gas_species);
   }
 
-  // TODO if RHSType is MOSAIC, allocate the mosaic data
-  // if constexpr (std::is_same_v<RHSType, MOSAIC_RHS_TYPE>) { allocate mosaic_data}
+  // Allocate step data for MOSAIC RHS
+  using MOSAIC_RHS_TYPE = TChem::Impl::MultiphaseRHS_MOSAIC<real_type, device_type>;
+  if constexpr (std::is_same_v<RHSType, MOSAIC_RHS_TYPE>) {
+    // instantiate mosaic model data
+    _mosaic_model_data = std::make_unique<TChem::Impl::MosaicModelData<device_type>>();
+    const auto& mosaic  = *_mosaic_model_data;
+
+    ordinal_type nelectrolyte = mosaic.nelectrolyte;
+    ordinal_type nrxn_aer_gl = mosaic.nrxn_aer_gl;
+    ordinal_type nrxn_aer_ll = mosaic.nrxn_aer_ll;
+    // [so4, no3, cl[NOT MODELED], nh4] (including Cl because we use mosaic aerosol 
+    // indices in RHS flux calculation)
+    ordinal_type semivol_view_size = mosaic.inh4_a + 1;
+
+    _mosaic_kel = real_type_3d_view_device("mosaic_kel", _nBatch, _amcd_host.nParticles, semivol_view_size);
+    _mosaic_kg = real_type_3d_view_device("mosaic_kg", _nBatch, _amcd_host.nParticles, semivol_view_size);
+    _mosaic_aH2O_a = real_type_2d_view_device("mosaic_aH2O_a", _nBatch, _amcd_host.nParticles);
+    _mosaic_Keq_ll = real_type_2d_view_device("mosaic_Keq_ll", _nBatch, nrxn_aer_ll);
+    _mosaic_Keq_gl = real_type_2d_view_device("mosaic_Keq_gl", _nBatch, nrxn_aer_gl);
+    _mosaic_log_gamZ = real_type_3d_view_device("mosaic_log_gamZ", _nBatch, nelectrolyte, nelectrolyte);
+    _mosaic_XT_monitor = real_type_2d_view_device("mosaic_XT_monitor", _nBatch, _amcd_host.nParticles);
+
+  }
 }
 
 /**
@@ -579,10 +597,7 @@ void TChem::Driver::doTimestep(const double del_t){
     doTimestepImpl<TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>>(del_t);
   }
   else if (_multiphase_rhs_typename == "MOSAIC"){
-    fprintf(stderr, "TChem error: MOSAIC RHS not implemented\n");
-    exit(1);
-    // TODO add type
-    //doTimestepImpl<MOSAIC_RHS_Type>(del_t);
+    doTimestepImpl<TChem::Impl::MultiphaseRHS_MOSAIC<real_type, device_type>>(del_t);
   } 
   else { // invalid rhs type
       fprintf(stderr, "TChem error: Invalid multiphase RHS type %s\n", 
@@ -653,6 +668,16 @@ void TChem::Driver::doTimestepImpl(const double del_t){
   udata.D = _D_device;
   udata.S = _S_device;
   udata.W = _W_device;
+  // NOTE if Driver templated on RHS, might be able to abstract away mosaic specific
+  // views and instead just pass udata.rhs_data 
+  udata.mosaic_model_data = _mosaic_model_data.get();
+  udata.mosaic_kel = _mosaic_kel;
+  udata.mosaic_kg = _mosaic_kg;
+  udata.mosaic_aH2O_a = _mosaic_aH2O_a;
+  udata.mosaic_Keq_ll = _mosaic_Keq_ll;
+  udata.mosaic_Keq_gl = _mosaic_Keq_gl;
+  udata.mosaic_log_gamZ = _mosaic_log_gamZ; 
+  udata.mosaic_XT_monitor = _mosaic_XT_monitor; 
 
   // Create the SUNDIALS context
   sundials::Context sunctx;
@@ -753,6 +778,11 @@ void TChem::Driver::doTimestepImpl(const double del_t){
     Kokkos::fence();
   }
 
+  // TODO not quite sure where to put this yet..
+  // Pre-integration: Fill RHS views that remain fixed over integration step
+  // For MOSAIC, this includes kelvin terms, mass transfer coefficients, and thermo consts
+  RHSType::computeStepData(udata, y2d);
+
   // Create CVODE using Backward Differentiation Formula methods
   void* cvode_mem = CVodeCreate(CV_BDF, sunctx);
 
@@ -782,7 +812,9 @@ void TChem::Driver::doTimestepImpl(const double del_t){
   }
 
   using rhs_data_type = typename RHSType::data_type;
-  rhs_data_type rhs_data = RHSType::make_data(udata); // container for amcd, kmcd
+  // container for model data (like amcd, kmcd, mosaic model data) and integration
+  // step data (used by MOSAIC)
+  rhs_data_type rhs_data = RHSType::getData(udata); 
 
   // Select linear solver to attach to CVODE
   if (_linear_solver == 1){
@@ -828,7 +860,7 @@ void TChem::Driver::doTimestepImpl(const double del_t){
     check_flag(retval, "CVodeSetPreconditioner");
   }
 
-  per_team_extent = RHSType::getWorkSpaceSize(rhs_data); // scratch size needed
+  per_team_extent = RHSType::getWorkSpaceSize(rhs_data); // scratch size needed for rhs
 
   const ordinal_type per_team_scratch =
     TChem::Scratch<real_type_1d_view_type>::shmem_size(per_team_extent);

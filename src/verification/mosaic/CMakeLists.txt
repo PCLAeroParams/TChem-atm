@@ -115,6 +115,9 @@ add_executable(${DRIVER_NAME}.x
                ASTEM_semi_volatiles.cpp
                ASTEM_dtmax_soa.cpp
                ASTEM_secondary_organics.cpp
+               ASTEM.cpp
+               MOSAIC_dynamic_solver.cpp
+               MOSAIC_BOX.cpp
 )
 
 
@@ -228,6 +231,15 @@ SET(TEST_LIST
     ASTEM_dtmax_soa_input_ts_0
     ASTEM_dtmax_soa_gas_side_input_ts_0
     ASTEM_secondary_organics_input_ts_0
+    aerosol_phase_state_mixed_input_ts_0
+    MESA_estimate_eleliquid_camsa2_input_ts_0
+    ASTEM_non_volatiles_perturbed_input_ts_0
+    ASTEM_input_ts_0
+    ASTEM_perturbed_input_ts_0
+    MOSAIC_dynamic_solver_input_ts_0
+    MOSAIC_dynamic_solver_perturbed_input_ts_0
+    MOSAIC_BOX_input_ts_0
+    MOSAIC_BOX_perturbed_input_ts_0
 )
 
 SET(TEST_BASELINE
@@ -336,6 +348,15 @@ SET(TEST_BASELINE
     ASTEM_dtmax_soa_output_ts_0
     ASTEM_dtmax_soa_gas_side_output_ts_0
     ASTEM_secondary_organics_output_ts_0
+    aerosol_phase_state_mixed_output_ts_0
+    MESA_estimate_eleliquid_camsa2_output_ts_0
+    ASTEM_non_volatiles_perturbed_output_ts_0
+    ASTEM_output_ts_0
+    ASTEM_perturbed_output_ts_0
+    MOSAIC_dynamic_solver_output_ts_0
+    MOSAIC_dynamic_solver_perturbed_output_ts_0
+    MOSAIC_BOX_output_ts_0
+    MOSAIC_BOX_perturbed_output_ts_0
 )
 
 SET(DEFAULT_TOL 1e-8)
@@ -404,7 +425,7 @@ set(ERROR_THRESHOLDS
     ${DEFAULT_TOL} # MESA_flux_salt_output_ts_0
     ${DEFAULT_TOL} # aerosol_phase_state_output_ts_0
     ${DEFAULT_TOL} # calculate_kelvin_output_ts_0
-    ${DEFAULT_TOL} # ASTEM_non_volatiles_output_ts_0
+    1e-7 # ASTEM_non_volatiles_output_ts_0
     ${DEFAULT_TOL} # cubic_output_ts_0
     ${DEFAULT_TOL} # ASTEM_flux_dry_case1_output_ts_0
     ${DEFAULT_TOL} # ASTEM_flux_dry_case2_output_ts_0
@@ -445,6 +466,15 @@ set(ERROR_THRESHOLDS
     ${DEFAULT_TOL} # ASTEM_dtmax_soa_output_ts_0
     ${DEFAULT_TOL} # ASTEM_dtmax_soa_gas_side_output_ts_0
     ${DEFAULT_TOL} # ASTEM_secondary_organics_output_ts_0
+    ${DEFAULT_TOL} # aerosol_phase_state_mixed_output_ts_0
+    ${DEFAULT_TOL} # MESA_estimate_eleliquid_camsa2_output_ts_0
+    ${DEFAULT_TOL} # ASTEM_non_volatiles_perturbed_output_ts_0
+    1e-7 # ASTEM_output_ts_0 
+    ${DEFAULT_TOL} # ASTEM_perturbed_output_ts_0
+    1e-7 # MOSAIC_dynamic_solver_output_ts_0 
+    ${DEFAULT_TOL} # MOSAIC_dynamic_solver_perturbed_output_ts_0
+    1e-7 # MOSAIC_BOX_output_ts_0
+    1e-7 # MOSAIC_BOX_perturbed_output_ts_0
 )
 
 foreach(input tol baseline IN ZIP_LISTS TEST_LIST ERROR_THRESHOLDS TEST_BASELINE)

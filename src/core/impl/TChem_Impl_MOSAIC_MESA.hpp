@@ -150,6 +150,7 @@
   void MESA_estimate_eleliquid(const MosaicModelData<DeviceType>& mosaic,
                                const real_type_1d_view_type& aer_liquid,
                                const real_type_1d_view_type& eleliquid,
+                               const real_type_1d_view_type& electrolyte_liquid,
                                real_type& electrolyte_sum,
                                const real_type_1d_view_type& epercent,
                                const real_type_1d_view_type& na,
@@ -322,9 +323,8 @@
       store(mosaic.ina_a)  = aer_liquid(mosaic.ina_a);
       store(mosaic.ica_a)  = aer_liquid(mosaic.ica_a);
 
-      eleliquid(mosaic.jcamsa2) = min(store(mosaic.ica_a), 0.5*store(mosaic.imsa_a));
-      store(mosaic.ica_a)  = max(0.0, store(mosaic.ica_a)  - eleliquid(mosaic.jcamsa2));
-      store(mosaic.imsa_a) = max(0.0, store(mosaic.imsa_a) - 2.0*eleliquid(mosaic.jcamsa2));
+      // as in MOSAIC, this sets electrolyte(jcamsa2,jliquid,ibin), not eleliquid(jcamsa2)
+      form_camsa2(mosaic, electrolyte_liquid, store);
 
       real_type sum_na_nh4 = store(mosaic.ina_a) + store(mosaic.inh4_a);
       real_type f_nh4, f_na;
@@ -1016,7 +1016,7 @@
       return;
     }
 
-    MESA_estimate_eleliquid(mosaic, aer_liquid, eleliquid, electrolyte_sum_liq,
+    MESA_estimate_eleliquid(mosaic, aer_liquid, eleliquid, electrolyte_liquid, electrolyte_sum_liq,
                             epercent_liquid, na, nc, xeq_a, xeq_c, na_Ma, nc_Mc, store);
 
     const real_type calcium = aer_liquid(mosaic.ica_a);
@@ -1045,7 +1045,7 @@
           frac_salt_solid(js) < 0.01 &&
           frac_salt_solid(js) > 0.0) {
         MESA_dissolve_small_salt(mosaic, js, aer_liquid, aer_solid, electrolyte_solid);
-        MESA_estimate_eleliquid(mosaic, aer_liquid, eleliquid, electrolyte_sum_liq,
+        MESA_estimate_eleliquid(mosaic, aer_liquid, eleliquid, electrolyte_liquid, electrolyte_sum_liq,
                                 epercent_liquid, na, nc, xeq_a, xeq_c, na_Ma, nc_Mc, store);
         sat_ratio(js) = activity(js) / Keq_sl(js);
       }

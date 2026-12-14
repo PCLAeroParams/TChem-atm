@@ -59,6 +59,9 @@ void MESA_estimate_eleliquid(Ensemble *ensemble) {
     real_type_1d_view epercent_liquid("epercent_liquid", mmd.nelectrolyte);
     verification::convert_1d_vector_to_1d_view_device(epercent_liquid_arr, epercent_liquid);
 
+    // electrolyte(:,jliquid,ibin) in MOSAIC, which the capture does not include; this routine only sets its jcamsa2 entry
+    real_type_1d_view electrolyte_liquid("electrolyte_liquid", mmd.nelectrolyte);
+
     std::string profile_name = "Verification_test_MESA_estimate_eleliquid";
     using policy_type =
           typename TChem::UseThisTeamPolicy<TChem::exec_space>::type;
@@ -75,6 +78,7 @@ void MESA_estimate_eleliquid(Ensemble *ensemble) {
           mmd,
           aer_liquid,
           eleliquid,
+          electrolyte_liquid,
           electrolyte_sum_liquid(0),
           epercent_liquid,
           na,

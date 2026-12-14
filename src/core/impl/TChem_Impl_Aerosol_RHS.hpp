@@ -27,9 +27,15 @@ Sandia National Laboratories, New Mexico/Livermore, NM/CA, USA
 #include "TChem_Impl_ReactionRatesAerosol.hpp"
 namespace TChem {
 namespace Impl {
-  template<typename ValueType, typename DeviceType>
-struct Aerosol_RHS
+
+template<typename ValueType, typename DeviceType>
+struct MultiphaseRHS_SIMPOL
 {
+  // TODO LATER: We currently access RHS member functions without instantiating an 
+  // instance of the RHS (i.e., MultiphaseRHS_SIMPOL::team_invoke()...). Personally, 
+  // I'm thinking it may be cleaner to instantiate a RHS object, particularly because
+  // the current approach requires intermediate code to create team level slices and then
+  // call the team invoke (e.g., MultiphaseRHSFunctor)
   using value_type = ValueType;
   using device_type = DeviceType;
   using scalar_type = typename ats<value_type>::scalar_type;
@@ -40,19 +46,43 @@ struct Aerosol_RHS
   using value_type_2d_view_type = Tines::value_type_2d_view<value_type,device_type>;
   using real_type_1d_view_type = Tines::value_type_1d_view<real_type,device_type>;
   using ordinal_type_1d_view_type = Tines::value_type_1d_view<ordinal_type,device_type>;
-  using aerosol_model_data_type= AerosolModel_ConstData<device_type>;
-
   using const_real_type_1d_view_type = Tines::value_type_1d_view<const real_type,device_type>;
-
+  using aerosol_model_data_type= AerosolModel_ConstData<device_type>;
   using kinetic_model_data_type= KineticModelNCAR_ConstData<device_type>;
 
-  KOKKOS_INLINE_FUNCTION static ordinal_type getWorkSpaceSize(const kinetic_model_data_type& kmcd,
-                                                              const aerosol_model_data_type& amcd)
+  struct data_type { 
+    kinetic_model_data_type kmcd;
+    aerosol_model_data_type amcd;
+  };
+
+  template <typename UserDataType>
+  static data_type make_data(const UserDataType& udata) {
+    return data_type{udata.kmcd, udata.amcd};
+  }
+
+  KOKKOS_INLINE_FUNCTION
+  static ordinal_type getWorkSpaceSize(const data_type& rhs_data)
   {
     using reaction_rates_gas = TChem::Impl::ReactionRatesAerosol<real_type, device_type >;
-    ordinal_type workspace_size=reaction_rates_gas::getWorkSpaceSize(kmcd);
+    ordinal_type workspace_size = reaction_rates_gas::getWorkSpaceSize(rhs_data.kmcd);
     return workspace_size;
   }
+
+  KOKKOS_INLINE_FUNCTION 
+  static ordinal_type getNumberCondensibleGases(const aerosol_model_data_type& amcd)
+  {
+    ordinal_type n_condensible_gas_species = amcd.nSimpol_tran;
+    return n_condensible_gas_species;
+  }
+
+  KOKKOS_INLINE_FUNCTION 
+  static ordinal_type getNumberActiveGases(const kinetic_model_data_type& kmcd)
+  {
+    ordinal_type n_active_gas_species = kmcd.nSpec - kmcd.nConstSpec;
+    return n_active_gas_species;
+  }
+
+
   template<typename MemberType>
   KOKKOS_INLINE_FUNCTION static
   void team_invoke(const MemberType& member,
@@ -63,11 +93,13 @@ struct Aerosol_RHS
     const real_type_1d_view_type& const_X,
     const real_type_1d_view_type& omega,
     const real_type_1d_view_type& work,
-    const kinetic_model_data_type& kmcd,
-    const aerosol_model_data_type& amcd,
+    const data_type& rhs_data,
     const ordinal_type n_particles_rhs
     )
   {
+    const auto& kmcd = rhs_data.kmcd;
+    const auto& amcd = rhs_data.amcd;
+
     if (n_particles_rhs > amcd.nParticles) {
       Kokkos::abort("n_particles_rhs exceeds amcd.nParticles");
     }
@@ -128,11 +160,13 @@ struct Aerosol_RHS
     const real_type_1d_view_type& const_X,
     const real_type_1d_view_type& omega,
     const real_type_1d_view_type& work,
-    const kinetic_model_data_type& kmcd,
-    const aerosol_model_data_type& amcd,
+    const data_type& rhs_data,
     const ordinal_type n_particles_rhs
     )
   {
+    const auto& kmcd = rhs_data.kmcd;
+    const auto& amcd = rhs_data.amcd;
+
     if (n_particles_rhs > amcd.nParticles) {
       Kokkos::abort("n_particles_rhs exceeds amcd.nParticles");
     }
@@ -166,10 +200,11 @@ struct Aerosol_RHS
     const value_type_1d_view_type& state,
     const value_type_1d_view_type& particle_tendency,
     const value_type_2d_view_type& gas_tendency_contrib,
-    const aerosol_model_data_type& amcd,
+    const data_type& rhs_data,
     const ordinal_type n_particles_rhs
     )
     {
+    const auto& amcd = rhs_data.amcd;
 
     if (n_particles_rhs > amcd.nParticles) {
       Kokkos::abort("n_particles_rhs exceeds amcd.nParticles");

@@ -26,7 +26,7 @@ Sandia National Laboratories, New Mexico/Livermore, NM/CA, USA
 #include "TChem_Util.hpp"
 #include "TChem_KineticModelData.hpp"
 #include "TChem_Impl_AerosolChemistry.hpp"
-#include "TChem_Impl_Aerosol_RHS.hpp"
+#include "TChem_Impl_MultiphaseRHS_MOSAIC.hpp" // includes RHS types (better place??)
 #include "TChem_Impl_MOSAIC_ModelData.hpp"
 #include <cstdio>
 #include <cvode/cvode.h>
@@ -42,6 +42,8 @@ Sandia National Laboratories, New Mexico/Livermore, NM/CA, USA
 
 namespace TChem {
 
+// TODO could template user data on the RHS type to avoid declaring RHS-specific
+// data structures (e.g., mosaic model data, mosaic integration step views, etc.)
 struct UserData
 {
   using host_device_type = typename Tines::UseThisDevice<host_exec_space>::type;
@@ -282,15 +284,15 @@ struct SchurPrecon {
 
     
   KOKKOS_INLINE_FUNCTION
-  void getWorkSpaceSize(ordinal_type &gas_rhs_work_size, ordinal_type &y_perturb_size, 
+  void getWorkSpaceSize(ordinal_type &rhs_work_size, ordinal_type &y_perturb_size, 
     ordinal_type &f_perturb_size, ordinal_type &f_gasonly_size, ordinal_type &aero_f_size, 
     ordinal_type &aero_f_perturb_size, ordinal_type &gas_f_size_dim1, 
     ordinal_type &gas_f_size_dim2, ordinal_type &gas_f_perturb_size_dim1, 
     ordinal_type &gas_f_perturb_size_dim2, ordinal_type &team_total_scratch_size) const { 
 
-    // [ regular rhs, just gas work | y_perturb | f_perturb | f_gasonly | aero_f | 
+    // [ regular rhs  y_perturb | f_perturb | f_gasonly | aero_f | 
     //   aero_f_perturb | gas_f | gas_f_perturb]
-    gas_rhs_work_size = RHSType::getWorkSpaceSize(rhs_data);
+    rhs_work_size = RHSType::getWorkSpaceSize(rhs_data);
     y_perturb_size = n_equations;
     f_perturb_size = n_equations; 
     f_gasonly_size = n_active_gas_species;
@@ -304,7 +306,7 @@ struct SchurPrecon {
     gas_f_perturb_size_dim2 = n_active_gas_species;
 
     // sum up the total workspace size
-    team_total_scratch_size = gas_rhs_work_size + y_perturb_size + f_perturb_size + 
+    team_total_scratch_size = rhs_work_size + y_perturb_size + f_perturb_size + 
       f_gasonly_size + aero_f_size + aero_f_perturb_size + 
       gas_f_size_dim1*gas_f_size_dim2 + gas_f_perturb_size_dim1*gas_f_perturb_size_dim2;
 
@@ -340,7 +342,7 @@ struct SchurPrecon {
     // Construct Jacobian blocks if CVODE determines Jacobian stale
     if (!jok){
 
-      ordinal_type gas_rhs_work_size = 0;
+      ordinal_type rhs_work_size = 0;
       ordinal_type y_perturb_size = 0; 
       ordinal_type f_perturb_size = 0; 
       ordinal_type f_gasonly_size = 0;
@@ -352,7 +354,7 @@ struct SchurPrecon {
       ordinal_type gas_f_perturb_size_dim2 = 0;
       ordinal_type team_scratch_work_size = 0;
 
-      this->getWorkSpaceSize(gas_rhs_work_size, y_perturb_size, f_perturb_size, 
+      this->getWorkSpaceSize(rhs_work_size, y_perturb_size, f_perturb_size, 
         f_gasonly_size, aero_f_size, aero_f_perturb_size, gas_f_size_dim1, gas_f_size_dim2,
         gas_f_perturb_size_dim1, gas_f_perturb_size_dim2, team_scratch_work_size);
 
@@ -360,8 +362,8 @@ struct SchurPrecon {
       TChem::Scratch<real_type_1d_view_type> work(member.team_scratch(scratch_level), 
         team_scratch_work_size);
       auto wptr = work.data();
-      auto gas_rhs_work = real_type_1d_view_type(wptr, gas_rhs_work_size);
-      wptr += gas_rhs_work_size;
+      auto rhs_work = real_type_1d_view_type(wptr, rhs_work_size);
+      wptr += rhs_work_size;
       auto y_perturb = real_type_1d_view_type(wptr, y_perturb_size);
       wptr += y_perturb_size;
       auto f_perturb = real_type_1d_view_type(wptr, f_perturb_size);
@@ -387,14 +389,14 @@ struct SchurPrecon {
       // fill unperturbed RHS for per particle contrib to gas tendencies
       RHSType::team_invoke_per_particle_gas_contrib(
         member, temperature_isys, pressure_isys, aero_num_conc_isys, vals_isys, aero_f, gas_f, 
-        rhs_data, n_part_isys
+        rhs_work, rhs_data, n_part_isys
       );
       member.team_barrier();
 
       // fill unperturbed gas-only RHS
       RHSType::team_invoke_gas(
         member, temperature_isys, pressure_isys, aero_num_conc_isys, vals_isys, constYs,
-        f_gasonly, gas_rhs_work, rhs_data, n_part_isys
+        f_gasonly, rhs_work, rhs_data, n_part_isys
       );
       member.team_barrier();
 
@@ -415,7 +417,7 @@ struct SchurPrecon {
             // call regular rhs function with y_perturb
             RHSType::team_invoke( 
               member, temperature_isys, pressure_isys, aero_num_conc_isys, y_perturb, constYs, 
-              f_perturb, gas_rhs_work, rhs_data, n_part_isys);
+              f_perturb, rhs_work, rhs_data, n_part_isys);
             member.team_barrier();
 
             // fill Jpg_isys (per-particle) blocks for column gas_sp_idx
@@ -438,7 +440,7 @@ struct SchurPrecon {
             // call gas-only rhs function with y_perturb
             RHSType::team_invoke_gas( 
               member, temperature_isys, pressure_isys, aero_num_conc_isys, y_perturb, constYs, 
-              f_perturb, gas_rhs_work, rhs_data, n_part_isys);
+              f_perturb, rhs_work, rhs_data, n_part_isys);
             member.team_barrier();
 
             // Difference quotient calculations
@@ -477,7 +479,7 @@ struct SchurPrecon {
           // pass perturbed state to modified RHS function, fmod(y_perturb)
           RHSType::team_invoke_per_particle_gas_contrib(
             member, temperature_isys, pressure_isys, aero_num_conc_isys, y_perturb, 
-            aero_f_perturb, gas_f_perturb, rhs_data, n_part_isys
+            aero_f_perturb, gas_f_perturb, rhs_work, rhs_data, n_part_isys
           );
           member.team_barrier();
 
@@ -789,8 +791,8 @@ int AerosolChemistry_CVODE_K::f(sunrealtype t, N_Vector y, N_Vector ydot, void* 
 
   const ordinal_type level = 1;
   using rhs_data_type = typename RHSType::data_type;
-  rhs_data_type rhs_data = RHSType::make_data(*udata);
-  const ordinal_type per_team_extent = RHSType::getWorkSpaceSize(rhs_data);
+  rhs_data_type rhs_data = RHSType::getData(*udata);
+  //const ordinal_type per_team_extent = RHSType::getWorkSpaceSize(rhs_data);
   const std::string profile_name = "TChem::AerosolChemistry::RHS_evaluation";
 
   const auto n_particles_track = udata->n_particles_track;
@@ -848,15 +850,15 @@ int AerosolChemistry_CVODE_K::schur_psetup(sunrealtype t, N_Vector y, N_Vector f
   real_type_2d_view_type ewt(N_VGetDeviceArrayPointer(ewt_nvec), n_systems, system_size);
 
   using rhs_data_type = typename RHSType::data_type;
-  rhs_data_type rhs_data = RHSType::make_data(*udata);
+  rhs_data_type rhs_data = RHSType::getData(*udata);
   SchurPrecon<RHSType> preconditioner(rhs, vals, aero_num_conc, const_tracers, temperature, 
     pressure, rhs_data, n_particles_track, Jgg, Jgp, Jpg, Jpp, D, S, W, gamma);
 
   // Reserve scratch memory for state and RHS views
   ordinal_type scratch_level = 1;
-  // [ regular rhs, just gas work | y_perturb | f_perturb | f_gasonly | aero_f | 
-  //   aero_f_perturb | gas_f | gas_f_perturb]
-  ordinal_type gas_rhs_work_size = 0;
+  // [ regular rhs | y_perturb | f_perturb | f_gasonly | aero_f | aero_f_perturb | 
+  //   gas_f | gas_f_perturb]
+  ordinal_type rhs_work_size = 0;
   ordinal_type y_perturb_size = 0; 
   ordinal_type f_perturb_size = 0; 
   ordinal_type f_gasonly_size = 0;
@@ -868,7 +870,7 @@ int AerosolChemistry_CVODE_K::schur_psetup(sunrealtype t, N_Vector y, N_Vector f
   ordinal_type gas_f_perturb_size_dim2 = 0;
   ordinal_type team_scratch_work_size = 0; // total scratch size needed
 
-  preconditioner.getWorkSpaceSize(gas_rhs_work_size, y_perturb_size, f_perturb_size, 
+  preconditioner.getWorkSpaceSize(rhs_work_size, y_perturb_size, f_perturb_size, 
     f_gasonly_size, aero_f_size, aero_f_perturb_size, gas_f_size_dim1, gas_f_size_dim2,
     gas_f_perturb_size_dim1, gas_f_perturb_size_dim2, team_scratch_work_size);
 
@@ -934,7 +936,7 @@ int AerosolChemistry_CVODE_K::schur_psolve(sunrealtype t, N_Vector y, N_Vector f
   real_type_2d_view_type x(N_VGetDeviceArrayPointer(z), n_systems, system_size);
 
   using rhs_data_type = typename RHSType::data_type;
-  rhs_data_type rhs_data = RHSType::make_data(*udata);
+  rhs_data_type rhs_data = RHSType::getData(*udata);
   SchurPrecon<RHSType> preconditioner(rhs, vals, aero_num_conc, const_tracers, temperature, 
     pressure, rhs_data, n_particles_track, Jgg, Jgp, Jpg, Jpp, D, S, W, gamma_setup);
 

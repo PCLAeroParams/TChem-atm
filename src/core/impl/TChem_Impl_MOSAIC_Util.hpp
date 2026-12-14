@@ -100,7 +100,8 @@
     Po_soa(mosaic.ilim2_g) = Po;
 
     real_type sat_factor = 0.5; // = 1.0 for original SORGAM parameters
-    for (ordinal_type iv = 0; iv < mosaic.ngas_volatile; iv++) {
+    // only the SOA species, as in MOSAIC; the other entries of sat_soa keep their values
+    for (ordinal_type iv = mosaic.iaro1_g; iv < mosaic.ngas_volatile; iv++) {
       sat_soa(iv) = sat_factor * 1.0e9*Po_soa(iv)/(RUNIV*T_K); // [nmol/m^3(air)]
     }
 

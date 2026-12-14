@@ -45,19 +45,33 @@ struct MultiphaseRHS_SIMPOL
   using value_type_1d_view_type = Tines::value_type_1d_view<value_type,device_type>;
   using value_type_2d_view_type = Tines::value_type_2d_view<value_type,device_type>;
   using real_type_1d_view_type = Tines::value_type_1d_view<real_type,device_type>;
+  using real_type_2d_view_type = Tines::value_type_2d_view<real_type,device_type>;
   using ordinal_type_1d_view_type = Tines::value_type_1d_view<ordinal_type,device_type>;
   using const_real_type_1d_view_type = Tines::value_type_1d_view<const real_type,device_type>;
   using aerosol_model_data_type= AerosolModel_ConstData<device_type>;
   using kinetic_model_data_type= KineticModelNCAR_ConstData<device_type>;
 
+  // RHS data set at the start of each integration step (SIMPOL doesn't use this)
+  struct step_data_type {};
+
+  // RHS data object (used as a generic data container by functions that call RHS
+  // like RHS Functor, Preconditioner, etc to size RHS scratch work view)
   struct data_type { 
     kinetic_model_data_type kmcd;
     aerosol_model_data_type amcd;
+    step_data_type step_data; // TODO could potentially add [[no_unique_address]] to set size to 0 bytes?
   };
 
   template <typename UserDataType>
-  static data_type make_data(const UserDataType& udata) {
-    return data_type{udata.kmcd, udata.amcd};
+  static data_type getData(const UserDataType& udata) {
+    return data_type{udata.kmcd, udata.amcd, step_data_type{}};
+  }
+
+  // Setup work for the RHS held fixed over each integration step (called at start
+  // of doTimestep in Driver). For SIMPOL this is a no-op function stub.
+  template <typename UserDataType>
+  static void computeStepData(const UserDataType& udata, const real_type_2d_view_type& y) { 
+
   }
 
   KOKKOS_INLINE_FUNCTION
@@ -164,29 +178,24 @@ struct MultiphaseRHS_SIMPOL
     const ordinal_type n_particles_rhs
     )
   {
+
     const auto& kmcd = rhs_data.kmcd;
     const auto& amcd = rhs_data.amcd;
 
     if (n_particles_rhs > amcd.nParticles) {
       Kokkos::abort("n_particles_rhs exceeds amcd.nParticles");
     }
-   // set omega(rhs) to zero, because we are using Kokkos::atomic_add.
-    Kokkos::parallel_for(
-      Kokkos::TeamVectorRange(member, omega.extent(0)),
-       [&](const ordinal_type& i) {
-      omega(i) = 0.0;
+
+    // set omega(rhs) to zero, because we are using Kokkos::atomic_add.
+    Kokkos::parallel_for(Kokkos::TeamVectorRange(member, omega.extent(0)),
+      [&](const ordinal_type& i) {
+        omega(i) = 0.0;
     });
+
     // RHS of gas species
     using reaction_rates_gas = TChem::Impl::ReactionRatesAerosol<real_type, device_type >;
-    reaction_rates_gas::team_invoke(member,
-                         t,
-                         p,
-                         state,
-                         const_X,
-                         omega,
-                         // work arrays
-                         work,
-                         kmcd);
+    reaction_rates_gas::team_invoke(member, t, p, state, const_X, omega, work, kmcd);
+
   }
 
 
@@ -197,14 +206,15 @@ struct MultiphaseRHS_SIMPOL
     const real_type& t,
     const real_type& p,
     const real_type_1d_view_type& number_conc,
-    const value_type_1d_view_type& state,
-    const value_type_1d_view_type& particle_tendency,
-    const value_type_2d_view_type& gas_tendency_contrib,
+    const real_type_1d_view_type& state,
+    const real_type_1d_view_type& particle_tendency,
+    const real_type_2d_view_type& gas_tendency_contrib,
     const real_type_1d_view_type& work, // unused
     const data_type& rhs_data,
     const ordinal_type n_particles_rhs
     )
     {
+
     const auto& amcd = rhs_data.amcd;
 
     if (n_particles_rhs > amcd.nParticles) {
@@ -226,12 +236,13 @@ struct MultiphaseRHS_SIMPOL
     member.team_barrier();
 
     // Compute per-particle contributions to RHS of gas and aerosol species (only for tracked particles)
-    using SIMPOL_single_particle_type = TChem::Impl::SIMPOL_single_particle<real_type, device_type >;
+     using AeroRHSFluxType = TChem::Impl::SIMPOL_single_particle<real_type, device_type >;
     Kokkos::parallel_for(Kokkos::TeamVectorRange(member, n_particles_rhs),
        [&](const ordinal_type& i_part) {
+        // Note: flatten simpol loop into teamvectorrange?
         for (size_t i_simpol = 0; i_simpol < amcd.nSimpol_tran; i_simpol++)
         {
-        SIMPOL_single_particle_type::team_invoke_per_particle_gas_contrib(
+        AeroRHSFluxType::team_invoke_per_particle_gas_contrib(
           member, i_part,i_simpol, t, p, number_conc, state, 
           particle_tendency, gas_tendency_contrib, amcd);
 

@@ -43,6 +43,7 @@ namespace TChem {
   real_type_1d_dual_view molecular_weights_, aerosol_density_, aerosol_kappa_;
   simpol_phase_transfer_type_1d_dual_view simpol_params_;
   ordinal_type nSimpol_tran_;
+  std::string rhs_typename_;
 
   // only use aerosol_sp_name_idx_ and  gas_sp_name_idx_ only in host.
   std::map<std::string, int> aerosol_sp_name_idx_;

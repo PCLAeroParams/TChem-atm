@@ -95,6 +95,7 @@ int AerosolModelData::initChem(YAML::Node &root,
       if (type=="CHEM_SPEC"){
         // std::cout <<"sp_name " << item["name"]<<"\n";
         const auto sp_name = item["name"].as<std::string>();
+        // TODO may want to add an if phase_name == 'GAS' instead of assuming phase doesnt exist for gas species
         if (item["phase"]){
            auto phase_name =item["phase"].as<std::string>();
           //  std::cout <<"sp_name " << sp_name<< item["phase"]<<"\n";
@@ -107,6 +108,7 @@ int AerosolModelData::initChem(YAML::Node &root,
              density_aero_sp.push_back(item["density [kg m-3]"].as<real_type>());
              kappa_aero_sp.push_back(item["kappa"].as<real_type>());
            }
+           // TODO currently does nothing if phase_name == 'GAS'
         } else
         {
           // save YAML::NODE, we need it in simpol.
@@ -126,7 +128,10 @@ int AerosolModelData::initChem(YAML::Node &root,
     for (auto const &item : root["NCAR-version"]) {
       auto type =item["type"].as<std::string>();
       if (type=="MECHANISM"){
-        // loop over reactions
+       // NOTE : deriving RHS type name assumes theres only one mechanism in the
+       // aero yaml, otherwise this gets overwritten with last mechanism read
+       rhs_typename_ = item["name"].as<std::string>(""); // default to empty string 
+       // loop over reactions
        auto reactions = item["reactions"];
        for (auto const &ireac : reactions) {
         // std::cout <<"reactions " << ireac<<"\n";

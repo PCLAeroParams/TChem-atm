@@ -81,6 +81,7 @@ public:
    std::unique_ptr<TChem::Impl::MosaicModelData<device_type>> _mosaic_model_data; 
    std::string _multiphase_rhs_typename;
    void createAerosolModel(const std::string &aero_file);
+   void setMultiphaseRHSTypename();
    void createAerosolModelConstData();
    void createNumberConcentrationVector(const ordinal_type iBatch);
    // Return number of aerosol species

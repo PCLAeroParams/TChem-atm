@@ -111,6 +111,7 @@ void initialize(const char* chemFile, const char* aeroFile, const char* numerics
   g_tchem->createGasKineticModel(chemFile);
   g_tchem->createGasKineticModelConstData();
   g_tchem->createAerosolModel(aeroFile);
+  g_tchem->setMultiphaseRHSTypename();
   g_tchem->createAerosolModelConstData();
   g_tchem->createStateVector(nBatch);
   g_tchem->getLengthOfStateVector();
@@ -231,6 +232,33 @@ void TChem::Driver::createAerosolModel(const std::string &aero_file) {
 }
 
 /**
+ * Determine the mechanism type for the multiphase RHS via the aerosol model
+ */
+void TChem::Driver::setMultiphaseRHSTypename() {
+  const std::string& rhs_typename = _amd.rhs_typename_;
+  if (rhs_typename.empty()) { 
+    // no mechanism specified, default to SIMPOL with no reactions
+    _multiphase_rhs_typename = "SIMPOL";
+  }
+  // name of mechanism that uses SIMPOL scheme. NOTE: maybe use 'MONARCH mod37' in place of
+  // SIMPOL elsewhere?--may get confusing since refer to SIMPOL in codebase but I
+  // don't think we ever mention MONARCH. This is why I am setting type name to SIMPOL here
+  else if (rhs_typename == "MONARCH mod37") { 
+    _multiphase_rhs_typename = "SIMPOL";
+  }
+  else if (rhs_typename == "MOSAIC") {
+    _multiphase_rhs_typename = "MOSAIC";
+  }
+  else {
+    fprintf(stderr, 
+      "TChem error: Multiphase mechanism %s has no defined MultiphaseRHS type\n", 
+      rhs_typename.c_str());
+    exit(1);
+  }
+
+}
+
+/**
  * Create the aerosol constant model data
  */
 void TChem::Driver::createAerosolModelConstData() {
@@ -241,8 +269,6 @@ void TChem::Driver::createAerosolModelConstData() {
   printf("Number of aerosol species %d \n", _amcd_host.nSpec);
   printf("Maximum number of particles %d \n", _amcd_host.nParticles);
   printf("End creating amcd \n");
-  // TODO get multiphase rhs typename, assign to _multiphase_rhs_typename ("MOSAIC", "SIMPOL", etc.)
-  _multiphase_rhs_typename = "SIMPOL";
 }
 
 /**
@@ -269,12 +295,15 @@ void TChem::Driver::createDeviceWorkViews() {
   // select implementation based on multiphase RHS type
   // TODO replace with a Driver class-level template on RHS later..
   if (_multiphase_rhs_typename == "SIMPOL"){
-    createDeviceWorkViewsImpl<TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>>();
+    using RHSType = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>;
+    createDeviceWorkViewsImpl<RHSType>();
   }
   else if (_multiphase_rhs_typename == "MOSAIC"){
-    createDeviceWorkViewsImpl<TChem::Impl::MultiphaseRHS_MOSAIC<real_type, device_type>>();
+    using RHSType = TChem::Impl::MultiphaseRHS_MOSAIC<real_type, device_type>;
+    createDeviceWorkViewsImpl<RHSType>();
   }
   else { // invalid rhs type
+      // (maybe can remove since the setMultiphaseRHSTypename check would trigger first?)
       fprintf(stderr, "TChem error: Invalid multiphase RHS type %s\n", 
         _multiphase_rhs_typename.c_str());
       exit(1);
@@ -594,12 +623,15 @@ void TChem::Driver::doTimestep(const double del_t){
   // select doTimestep implementation based on multiphase RHS type
   // TODO replace with a Driver class-level template on RHS later..
   if (_multiphase_rhs_typename == "SIMPOL"){
-    doTimestepImpl<TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>>(del_t);
+    using RHSType = TChem::Impl::MultiphaseRHS_SIMPOL<real_type, device_type>;
+    doTimestepImpl<RHSType>(del_t);
   }
   else if (_multiphase_rhs_typename == "MOSAIC"){
-    doTimestepImpl<TChem::Impl::MultiphaseRHS_MOSAIC<real_type, device_type>>(del_t);
+    using RHSType = TChem::Impl::MultiphaseRHS_MOSAIC<real_type, device_type>;
+    doTimestepImpl<RHSType>(del_t);
   } 
   else { // invalid rhs type
+      // (maybe can remove since the setMultiphaseRHSTypename check would trigger first?)
       fprintf(stderr, "TChem error: Invalid multiphase RHS type %s\n", 
         _multiphase_rhs_typename.c_str());
       exit(1);

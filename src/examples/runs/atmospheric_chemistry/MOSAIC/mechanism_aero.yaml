@@ -1,0 +1,89 @@
+NCAR-version:
+# Gas phase species ------------------------------------------------------------
+# NOTE: The TChem parser assumes that if a species doesn't have a 'phase' attribute, 
+# its a gas probably want to allow use of phase: GAS at some point.
+# NOTE: MOSAIC hardcodes its species constants internally, so they arent specified here.
+- name: SULF
+  type: CHEM_SPEC
+  #phase: GAS 
+  molecular weight [kg mol-1]:
+  diffusion coeff [m2 s-1]:
+  absolute integration tolerance:
+  description: gas-phase sulfuric acid
+  notes:
+- name: HNO3
+  type: CHEM_SPEC
+  #phase: GAS 
+  molecular weight [kg mol-1]:
+  diffusion coeff [m2 s-1]:
+  absolute integration tolerance:
+  description: gas-phase nitric acid
+  notes:
+- name: NH3
+  type: CHEM_SPEC
+  #phase: GAS 
+  molecular weight [kg mol-1]:
+  diffusion coeff [m2 s-1]:
+  absolute integration tolerance:
+  description: gas-phase ammonia
+  notes:
+# Aerosol phase species --------------------------------------------------------
+- name: SO4
+  type: CHEM_SPEC
+  phase: AEROSOL 
+  density [kg m-3]: 1800.0
+  molecular weight [kg mol-1]: 0.096
+  diffusion coeff [m2 s-1]:
+  kappa: 0.65
+  num_ions: 0
+  absolute integration tolerance:
+  description: aerosol-phase sulfate
+  note: density, molecular weight, kappa, num_ions from partmc/scenarios/1_urban_plume/aero_data.dat
+- name: NO3
+  type: CHEM_SPEC
+  phase: AEROSOL 
+  density [kg m-3]: 1800.0
+  molecular weight [kg mol-1]: 0.062
+  diffusion coeff [m2 s-1]:
+  kappa: 0.65
+  num_ions: 0
+  absolute integration tolerance:
+  description: aerosol-phase nitrate
+  note: density, molecular weight, kappa, num_ions from partmc/scenarios/1_urban_plume/aero_data.dat
+- name: NH4
+  type: CHEM_SPEC
+  phase: AEROSOL 
+  density [kg m-3]: 1800.0
+  molecular weight [kg mol-1]: 0.018
+  diffusion coeff [m2 s-1]:
+  kappa: 0.65
+  num_ions: 0
+  absolute integration tolerance:
+  description: aerosol-phase ammonium
+  note: density, molecular weight, kappa, num_ions from partmc/scenarios/1_urban_plume/aero_data.dat
+# Aerosol representation -------------------------------------------------------
+- name: Particle-resolved aerosol representation
+  type: AERO_REP_SINGLE_PARTICLE
+  maximum computational particles: 1000 
+# Multiphase mechanism ---------------------------------------------------------
+- name: MOSAIC
+  type: MECHANISM
+  # reactions type isnt getting used, I'm just including it describe what 
+  # reactions are modeled. Note this also doesn't describe liquid-liquid phase 
+  # dissociation reactions which *are* modeled by MOSAIC.
+  reactions:
+  - type: MOSAIC_SEMIVOLATILE_PARTITIONING
+    aerosol phase: aqueous
+    aerosol-phase species: SO4
+    gas-phase species: SULF
+  - type: MOSAIC_SEMIVOLATILE_PARTITIONING
+    aerosol phase: aqueous
+    aerosol-phase species: NO3
+    gas-phase species: HNO3
+  - type: MOSAIC_SEMIVOLATILE_PARTITIONING
+    aerosol phase: aqueous
+    aerosol-phase species: NH4
+    gas-phase species: NH3
+notes:
+- WORK IN PROGRESS
+- TODO specify jhyst_leg = mosaic.jhyst_up ? 

@@ -35,8 +35,8 @@ struct MultiphaseRHS_MOSAIC
 
     // RHS data set at the start of each integration step
     struct step_data_type {
-        real_type_3d_view_type kel;         // dim(n_systems, n_particles, n_condensible_gases)
-        real_type_3d_view_type kg;          // dim(n_systems, n_particles, n_condensible_gases)
+        real_type_3d_view_type kel;         // dim(n_systems, n_particles, inh4_a + 1)
+        real_type_3d_view_type kg;          // dim(n_systems, n_particles, inh4_a + 1)
         real_type_2d_view_type aH2O_a;      // dim(n_systems, n_particles)
         real_type_2d_view_type Keq_ll;      // dim(n_systems, n_ll_rxns=3) 
         real_type_2d_view_type Keq_gl;      // dim(n_systems, n_gl_rxns=4)
@@ -96,8 +96,8 @@ struct MultiphaseRHS_MOSAIC
         // this means that kel and kg have to be sized by at least n_condensible_gas_species + 1,
         // (so they can't be sized to just n_condensible_gas_species or they will leave NH4 out!) 
         const auto mosaic_model_data = *udata.mosaic_model_data;
-        const auto kel_batch = udata.mosaic_kel;    // size by mosaic_model_data.ngas_volatile
-        const auto kg_batch = udata.mosaic_kg;      // size by mosaic_model_data.ngas_volatile
+        const auto kel_batch = udata.mosaic_kel;
+        const auto kg_batch = udata.mosaic_kg;
         const auto aH2O_a_batch = udata.mosaic_aH2O_a;
         const auto Keq_ll_batch = udata.mosaic_Keq_ll;
         const auto Keq_gl_batch = udata.mosaic_Keq_gl; 
@@ -673,7 +673,7 @@ struct MultiphaseRHS_MOSAIC
             AeroRHSFluxType::tchem_to_mosaic_gases(p, t, state, gas_mosaic, 
                                                 rhs_data.mosaic_model_data);
         });
-        member.barrier();
+        member.team_barrier();
 
         ordinal_type n_active_gas_species = getNumberActiveGases(rhs_data.kmcd);
 
@@ -823,7 +823,7 @@ struct MultiphaseRHS_MOSAIC
             AeroRHSFluxType::tchem_to_mosaic_gases(p, t, state, gas_mosaic, 
                                                 rhs_data.mosaic_model_data);
         });
-        member.barrier();
+        member.team_barrier();
 
         ordinal_type n_active_gas_species = getNumberActiveGases(rhs_data.kmcd);
 

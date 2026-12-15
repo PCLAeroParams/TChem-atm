@@ -26,8 +26,6 @@ Sandia National Laboratories, New Mexico/Livermore, NM/CA, USA
 #include "TChem_Util.hpp"
 #include "TChem_KineticModelData.hpp"
 #include "TChem_Impl_AerosolChemistry.hpp"
-#include "TChem_Impl_MultiphaseRHS_MOSAIC.hpp" // includes RHS types (better place??)
-#include "TChem_Impl_MOSAIC_ModelData.hpp"
 #include <cstdio>
 #include <cvode/cvode.h>
 #include <memory>
@@ -41,6 +39,9 @@ Sandia National Laboratories, New Mexico/Livermore, NM/CA, USA
 #include <KokkosBatched_SolveLU_Decl.hpp>
 
 namespace TChem {
+
+// forward declare MosaicModelData here to avoid a circular include 
+namespace Impl { template <typename DeviceType> struct MosaicModelData; }
 
 // TODO could template user data on the RHS type to avoid declaring RHS-specific
 // data structures (e.g., mosaic model data, mosaic integration step views, etc.)

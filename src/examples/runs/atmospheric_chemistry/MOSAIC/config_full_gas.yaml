@@ -6,7 +6,7 @@ environmental_conditions:
     units: Pa
   temperature:
     evolving: 'false'
-    initial_value: [272.5]
+    initial_value: [270.5]
     units: K
 model_info:
   chemistry_time_step:
@@ -267,6 +267,8 @@ initial_state:
 constant_species:
 - description: third body
   name: M
+- description: water vapor
+  name: H2O
 - description: molecular oxygen
   name: O2
 - description: N2
@@ -275,8 +277,6 @@ constant_species:
   name: CH4
 - description: molecular hydrogen
   name: H2
-- description: water vapor
-  name: H2O
 species:
 - description: sulfuric acid (gaseous)
   name: SULF
@@ -485,7 +485,7 @@ reactions:
     O: 1
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 4.77e-3
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R2
   reactants:
@@ -572,7 +572,7 @@ reactions:
     O: 1
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 2.53e-4 
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R9
   reactants:
@@ -581,7 +581,7 @@ reactions:
     O1D: 1
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 2.26e-6 
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R10
   reactants:
@@ -636,7 +636,7 @@ reactions:
     O: 1
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 1.166e-1 
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R15
   reactants:
@@ -645,7 +645,7 @@ reactions:
     NO: 1
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 0.0144 
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R16
   reactants:
@@ -773,7 +773,7 @@ reactions:
     OH: 1
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 9.18e-4
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R26
   reactants:
@@ -899,7 +899,7 @@ reactions:
     OH: 2.0
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 2.59e-6
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R37
   reactants:
@@ -1070,7 +1070,7 @@ reactions:
     NO3: 0.39
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 1.89e-6 
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R52
   reactants:
@@ -1080,7 +1080,7 @@ reactions:
     NO2: 1
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 8.61e-8 
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R53
   reactants:
@@ -1090,7 +1090,7 @@ reactions:
     NO3: 1
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 0.0
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R54
   reactants:
@@ -1195,7 +1195,7 @@ reactions:
     PAR: -0.66
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 4.77e-7
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R63
   reactants:
@@ -1220,7 +1220,7 @@ reactions:
     ALDX: 0.5
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A:  1.81e-6
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R65
   reactants:
@@ -1303,7 +1303,7 @@ reactions:
     OH: 1
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 1.81e-6 
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R72
   reactants:
@@ -1337,7 +1337,7 @@ reactions:
     CO: 1
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 7.93e-6 
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R75
   reactants:
@@ -1346,7 +1346,7 @@ reactions:
     CO: 1
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A:  2.20e-5
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R76
   reactants:
@@ -1475,7 +1475,7 @@ reactions:
     HO2: 1
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 2.20e-6
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R87
   reactants:
@@ -1530,7 +1530,7 @@ reactions:
     NO2: 1
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 0.0
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R91
   reactants:
@@ -1600,7 +1600,7 @@ reactions:
     OH: 1
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 1.81e-6
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R97
   reactants:
@@ -1657,7 +1657,7 @@ reactions:
     HO2: 1
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 2.20e-6 
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R102
   reactants:
@@ -1714,7 +1714,7 @@ reactions:
     NO2: 1
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 0.0
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R106
   reactants:
@@ -2138,7 +2138,7 @@ reactions:
     CO: 1
   type: ARRHENIUS
   coefficients:
-    A: 0.0009
+    A: 6.453e-4 
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R136
   reactants:
@@ -2211,7 +2211,7 @@ reactions:
     CO: 1
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 7.64e-5 
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R141
   reactants:
@@ -2229,41 +2229,6 @@ reactions:
     A: 3.6e-11
     B: 0.0
     C: -0.0
-- MUSICA_name: R142
-  reactants:
-    OH: 1
-    ISOP: 1
-  products:
-    ISPD: 0.912
-    FORM: 0.629
-    XO2: 0.991
-    HO2: 0.912
-    XO2N: 0.088
-    ISOPRXN: 1
-  type: ARRHENIUS
-  coefficients:
-    A: 2.54e-11
-    B: 0.0
-    C: 407.6
-- MUSICA_name: R143
-  reactants:
-    O3: 1
-    ISOP: 1
-  products:
-    ISPD: 0.65
-    FORM: 0.6
-    XO2: 0.2
-    HO2: 0.066
-    OH: 0.266
-    CXO3: 0.2
-    ALDX: 0.15
-    PAR: 0.35
-    CO: 0.066
-  type: ARRHENIUS
-  coefficients:
-    A: 7.86e-15
-    B: 0.0
-    C: -1912.0
 - MUSICA_name: R144
   reactants:
     NO3: 1
@@ -2352,7 +2317,7 @@ reactions:
     C2O3: 0.967
   type: ARRHENIUS
   coefficients:
-    A: 3.6e-07
+    A: 1.98e-09 
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: R149
   reactants:
@@ -2492,7 +2457,7 @@ reactions:
     CL: 2.0
   type: ARRHENIUS
   coefficients:
-    A: 0.0001
+    A: 0.0
   note: PHOTOLYSIS (A := photolysis rate)
 - MUSICA_name: CL3
   reactants:
@@ -2862,28 +2827,6 @@ reactions:
   coefficients:
     A: 0.0
   note: PHOTOLYSIS (A := photolysis rate)
-- coefficients:
-    A: 2.4e-14
-    C: 460.0
-  note: CMAQ_OH_HNO3
-  products:
-    NO3: 1.0
-  reactants:
-    HNO3: 1.0
-    OH: 1.0
-  type: ARRHENIUS
-- coefficients:
-    k0_A: 6.5e-34
-    k0_C: 1335.0
-    kinf_A: 2.7e-17
-    kinf_C: 2199.0
-    Fc : 1
-  note: CMAQ_OH_HNO3
-  products:
-    NO3: 1.0
-  reactants:
-    HNO3: 1.0
-    OH: 1.0
-  type: TROE
 notes:
 - SF 12/15/26 Add NH3 as gas species; order SULF, HNO3, NH4 first (treated as condensible species)
+- SF 12/16/26 Set photolysis rates to those used for the CAMP CB05-SIMPOL test case (changes some rates from being at fixed at 1e-4)

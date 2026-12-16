@@ -61,6 +61,28 @@ NCAR-version:
   absolute integration tolerance:
   description: aerosol-phase ammonium
   note: density, molecular weight, kappa, num_ions from partmc/scenarios/1_urban_plume/aero_data.dat
+- name: OC
+  type: CHEM_SPEC
+  phase: AEROSOL 
+  density [kg m-3]: 1000.0
+  molecular weight [kg mol-1]: 1e-3
+  diffusion coeff [m2 s-1]:
+  kappa: 0.001
+  num_ions: 0
+  absolute integration tolerance:
+  description: aerosol-phase organic carbon
+  note: density, molecular weight, kappa, num_ions from partmc/scenarios/1_urban_plume/aero_data.dat
+- name: BC
+  type: CHEM_SPEC
+  phase: AEROSOL 
+  density [kg m-3]: 1800.0
+  molecular weight [kg mol-1]: 1e-3
+  diffusion coeff [m2 s-1]:
+  kappa: 0
+  num_ions: 0
+  absolute integration tolerance:
+  description: aerosol-phase black carbon
+  note: density, molecular weight, kappa, num_ions from partmc/scenarios/1_urban_plume/aero_data.dat
 # Aerosol representation -------------------------------------------------------
 - name: Particle-resolved aerosol representation
   type: AERO_REP_SINGLE_PARTICLE

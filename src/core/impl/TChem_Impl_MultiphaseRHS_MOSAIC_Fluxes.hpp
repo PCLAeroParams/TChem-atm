@@ -148,8 +148,8 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
             }
             Kokkos::atomic_add(&omega(i_gas_tchem), gas_flux(i_gas_mosaic));
         }
-        ordinal_type highest_idx_modeled_aerspec = 3;                                    
-        for (int i_spec = 0; i_spec <= highest_idx_modeled_aerspec; i_spec++){
+        ordinal_type highest_idx_modeled_semivol = 3;                                    
+        for (int i_spec = 0; i_spec <= highest_idx_modeled_semivol; i_spec++){
             ordinal_type i_spec_tchem = i_spec;
             ordinal_type i_spec_mosaic = i_spec;
 
@@ -263,8 +263,8 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
             }
             Kokkos::atomic_add(&gas_tendency_contrib(i_part, i_gas_tchem), gas_flux(i_gas_mosaic));
         }
-        ordinal_type highest_idx_modeled_aerspec = 3;                                    
-        for (int i_spec = 0; i_spec <= highest_idx_modeled_aerspec; i_spec++){
+        ordinal_type highest_idx_modeled_semivol = 3;                                    
+        for (int i_spec = 0; i_spec <= highest_idx_modeled_semivol; i_spec++){
             ordinal_type i_spec_tchem = i_spec;
             ordinal_type i_spec_mosaic = i_spec;
 
@@ -564,42 +564,123 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
         // aerosol: kg/physical particle -> nmol / m^3 (per second?)
         // Mosaic aerosol species ordering,
         // TChem_Impl_MOSAIC_ModelData.hpp:46-64):
-        // const ordinal_type iso4_a  = 0;   // <-> ih2so4_g
-        // const ordinal_type ino3_a  = 1;   // <-> ihno3_g
-        // const ordinal_type icl_a   = 2;   // <-> ihcl_g
-        // const ordinal_type inh4_a  = 3;   // <-> inh3_g
+        // const ordinal_type iso4_a  = 0;   // <-> ih2so4_g        [Modeled]
+        // const ordinal_type ino3_a  = 1;   // <-> ihno3_g         [Modeled]
+        // const ordinal_type icl_a   = 2;   // <-> ihcl_g          [NOT Modeled]
+        // const ordinal_type inh4_a  = 3;   // <-> inh3_g          [Modeled]
+        // const ordinal_type imsa_a  = 4;   // <-> imsa_g          [NOT Modeled]
+        // const ordinal_type iaro1_a = 5;   // <-> iaro1_g         [NOT Modeled]
+        // const ordinal_type iaro2_a = 6;   // <-> iaro2_g         [NOT Modeled]
+        // const ordinal_type ialk1_a = 7;   // <-> ialk1_g         [NOT Modeled]
+        // const ordinal_type iole1_a = 8;   // <-> iole1_g         [NOT Modeled]
+        // const ordinal_type iapi1_a = 9;   // <-> iapi1_g         [NOT Modeled]
+        // const ordinal_type iapi2_a = 10;  // <-> iapi2_g         [NOT Modeled]
+        // const ordinal_type ilim1_a = 11;  // <-> ilim1_g         [NOT Modeled]
+        // const ordinal_type ilim2_a = 12;  // <-> ilim2_g         [NOT Modeled]
+        // const ordinal_type ico3_a  = 13;  // <-> ico2_g          [NOT Modeled]
+        // const ordinal_type ina_a   = 14;                         [NOT Modeled]
+        // const ordinal_type ica_a   = 15;                         [NOT Modeled]
+        // const ordinal_type ioin_a  = 16;                         [NOT Modeled]
+        // const ordinal_type ioc_a   = 17;                         [Modeled]
+        // const ordinal_type ibc_a   = 18;                         [Modeled]    
 
-        // This is kind of a hacky way of making sure that the modeled TChem species
-        // (sulfate, nitrate, ammonium) map onto the appropriate MOSAIC species while 
-        // skipping over Cl since it is not modeled and it wouldn't make sense to carve
-        // out entries for it in the state vector. This ensures that if I defined 3 aerosol
-        // species in the MOSAIC YAML (so amcd.nSpec = 3) we map onto the right species in 
-        // state.
-        ordinal_type highest_idx_modeled_aerspec = 3;
+        // Ensures the modeled TChem species (sulfate, nitrate, ammonium, OC, BC) 
+        // map onto the appropriate MOSAIC species while skipping species that aren't
+        // modeled by TChem.
+
+        // ** NOTE: TChem aero species MUST be ordered [SO4, NO3, NH4, OC, BC] in 
+        // their YAML for this mapping to work properly **
+        
+        ordinal_type i_skip = 0;
         for (int i_spec = 0; i_spec < mosaic_model_data.naer; i_spec++){
             ordinal_type i_spec_tchem = i_spec;
             ordinal_type i_spec_mosaic = i_spec;
-            if (i_spec <= highest_idx_modeled_aerspec) {
-                // skip over Cl
-                if (i_spec == 2){
-                    aer_liquid(i_spec_mosaic) = 0.0;
-                    aer_solid(i_spec_mosaic) = 0.0;
-                    continue;
-                } if (i_spec > 2){
-                    i_spec_tchem -= 1; // bring index down by 1 so don't need empty slot for Cl in state
-                    // note that i_spec_mosaic doesnt change to ensure proper indexing with mosaic views
-                }
-                value_type MW_ispec_tchem = amcd.molecular_weights(i_spec_tchem);
-                ordinal_type part_spec_idx = n_active_gas_species + i_part*amcd.nSpec + i_spec_tchem;
-                // assign all aerosol species to liquid 
-                // **assumes that particle jaerosolstate==mosaic_model_data.all_liquid always**
-                aer_liquid(i_spec_mosaic) = state(part_spec_idx)*num_conc(i_part)*(1/MW_ispec_tchem)*MOL_TO_NMOL;
-                aer_solid(i_spec_mosaic) = 0.0;
+
+            // skip over species that are not modeled
+            if (i_spec == mosaic_model_data.icl_a) {
+                aer_liquid(i_spec_mosaic) = 0.0; 
+                aer_solid(i_spec_mosaic) = 0.0; 
+                i_skip += 1; 
+                continue;
+            } if (i_spec == mosaic_model_data.imsa_a) {
+                aer_liquid(i_spec_mosaic) = 0.0; 
+                aer_solid(i_spec_mosaic) = 0.0; 
+                i_skip += 1; 
+                continue;
+            } if (i_spec == mosaic_model_data.iaro1_a) {
+                aer_liquid(i_spec_mosaic) = 0.0; 
+                aer_solid(i_spec_mosaic) = 0.0; 
+                i_skip += 1; 
+                continue;
+            } if (i_spec == mosaic_model_data.iaro2_a) {
+                aer_liquid(i_spec_mosaic) = 0.0; 
+                aer_solid(i_spec_mosaic) = 0.0; 
+                i_skip += 1; 
+                continue;
+            } if (i_spec == mosaic_model_data.ialk1_a) {
+                aer_liquid(i_spec_mosaic) = 0.0; 
+                aer_solid(i_spec_mosaic) = 0.0; 
+                i_skip += 1; 
+                continue;
+            } if (i_spec == mosaic_model_data.iole1_a) {
+                aer_liquid(i_spec_mosaic) = 0.0; 
+                aer_solid(i_spec_mosaic) = 0.0; 
+                i_skip += 1; 
+                continue;
+            } if (i_spec == mosaic_model_data.iapi1_a) {
+                aer_liquid(i_spec_mosaic) = 0.0; 
+                aer_solid(i_spec_mosaic) = 0.0; 
+                i_skip += 1; 
+                continue;
+            } if (i_spec == mosaic_model_data.iapi2_a) {
+                aer_liquid(i_spec_mosaic) = 0.0; 
+                aer_solid(i_spec_mosaic) = 0.0; 
+                i_skip += 1; 
+                continue;
+            } if (i_spec == mosaic_model_data.ilim1_a) {
+                aer_liquid(i_spec_mosaic) = 0.0; 
+                aer_solid(i_spec_mosaic) = 0.0; 
+                i_skip += 1; 
+                continue;
+            } if (i_spec == mosaic_model_data.ilim2_a) {
+                aer_liquid(i_spec_mosaic) = 0.0; 
+                aer_solid(i_spec_mosaic) = 0.0; 
+                i_skip += 1; 
+                continue;
+            } if (i_spec == mosaic_model_data.ico3_a) {
+                aer_liquid(i_spec_mosaic) = 0.0; 
+                aer_solid(i_spec_mosaic) = 0.0; 
+                i_skip += 1; 
+                continue;
+            } if (i_spec == mosaic_model_data.ina_a) {
+                aer_liquid(i_spec_mosaic) = 0.0; 
+                aer_solid(i_spec_mosaic) = 0.0; 
+                i_skip += 1; 
+                continue;
+            } if (i_spec == mosaic_model_data.ica_a) {
+                aer_liquid(i_spec_mosaic) = 0.0; 
+                aer_solid(i_spec_mosaic) = 0.0; 
+                i_skip += 1; 
+                continue;
+            } if (i_spec == mosaic_model_data.ioin_a) {
+                aer_liquid(i_spec_mosaic) = 0.0; 
+                aer_solid(i_spec_mosaic) = 0.0; 
+                i_skip += 1; 
+                continue;
             }
-            else { // assign unused species to zero
-                aer_solid(i_spec_mosaic) = 0.0;
-                aer_liquid(i_spec_mosaic) = 0.0;
-            }
+        
+            // bring tchem index down by # species skipped
+            i_spec_tchem -= i_skip;
+    
+            value_type MW_ispec_tchem = amcd.molecular_weights(i_spec_tchem);
+            ordinal_type part_spec_idx = n_active_gas_species + i_part*amcd.nSpec + i_spec_tchem;
+            // assign all aerosol species to liquid 
+            // **assumes that particle jaerosolstate==mosaic_model_data.all_liquid always**
+            aer_liquid(i_spec_mosaic) = state(part_spec_idx)*num_conc(i_part)*(1/MW_ispec_tchem)*MOL_TO_NMOL;
+            aer_solid(i_spec_mosaic) = 0.0;
+
+            // Put OC/BC in liquid or solid?
+            
         }
     }
 
@@ -643,7 +724,7 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
 
     KOKKOS_INLINE_FUNCTION static
     void mosaic_to_tchem_particles(const ordinal_type& i_part,
-                                const real_type_1d_view_type& aer_liquid, // TODO just pass in aer_total since thats how this is getting used in computeStepData?
+                                const real_type_1d_view_type& aer_total,
                                 const real_type_1d_view_type& aer_solid,
                                 const real_type_1d_view_type& state,
                                 const real_type_1d_view_type& num_conc,
@@ -655,47 +736,65 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
         
         // Mosaic aerosol species ordering,
         // TChem_Impl_MOSAIC_ModelData.hpp:46-64):
-        // const ordinal_type iso4_a  = 0;   // <-> ih2so4_g
-        // const ordinal_type ino3_a  = 1;   // <-> ihno3_g
-        // const ordinal_type icl_a   = 2;   // <-> ihcl_g
-        // const ordinal_type inh4_a  = 3;   // <-> inh3_g
+        // const ordinal_type iso4_a  = 0;   // <-> ih2so4_g        [Modeled]
+        // const ordinal_type ino3_a  = 1;   // <-> ihno3_g         [Modeled]
+        // const ordinal_type icl_a   = 2;   // <-> ihcl_g          [NOT Modeled]
+        // const ordinal_type inh4_a  = 3;   // <-> inh3_g          [Modeled]
+        // const ordinal_type imsa_a  = 4;   // <-> imsa_g          [NOT Modeled]
+        // const ordinal_type iaro1_a = 5;   // <-> iaro1_g         [NOT Modeled]
+        // const ordinal_type iaro2_a = 6;   // <-> iaro2_g         [NOT Modeled]
+        // const ordinal_type ialk1_a = 7;   // <-> ialk1_g         [NOT Modeled]
+        // const ordinal_type iole1_a = 8;   // <-> iole1_g         [NOT Modeled]
+        // const ordinal_type iapi1_a = 9;   // <-> iapi1_g         [NOT Modeled]
+        // const ordinal_type iapi2_a = 10;  // <-> iapi2_g         [NOT Modeled]
+        // const ordinal_type ilim1_a = 11;  // <-> ilim1_g         [NOT Modeled]
+        // const ordinal_type ilim2_a = 12;  // <-> ilim2_g         [NOT Modeled]
+        // const ordinal_type ico3_a  = 13;  // <-> ico2_g          [NOT Modeled]
+        // const ordinal_type ina_a   = 14;                         [NOT Modeled]
+        // const ordinal_type ica_a   = 15;                         [NOT Modeled]
+        // const ordinal_type ioin_a  = 16;                         [NOT Modeled]
+        // const ordinal_type ioc_a   = 17;                         [Modeled]
+        // const ordinal_type ibc_a   = 18;                         [Modeled]                
 
-        // This is kind of a hacky way of making sure that the modeled TChem species
-        // (sulfate, nitrate, ammonium) map onto the appropriate MOSAIC species while 
-        // skipping over Cl since it is not modeled and it wouldn't make sense to carve
-        // out entries for it in the state vector. This ensures that if I defined 3 aerosol
-        // species in the MOSAIC YAML (so amcd.nSpec = 3) we map onto the right species in 
-        // state.
-        ordinal_type highest_idx_modeled_aerspec = 3;
+        // Ensures the modeled MOSAIC species (sulfate, nitrate, ammonium, OC, BC) 
+        // map back onto the appropriate TChem species while skipping species that aren't
+        // modeled by TChem.
+
+        // ** NOTE: TChem aero species MUST be ordered [SO4, NO3, NH4, OC, BC] in 
+        // their YAML for this mapping to work properly **
+
+        ordinal_type i_skip = 0;
         for (int i_spec = 0; i_spec < mosaic_model_data.naer; i_spec++){
             ordinal_type i_spec_tchem = i_spec;
             ordinal_type i_spec_mosaic = i_spec;
-            if (i_spec <= highest_idx_modeled_aerspec) {
-                // skip over Cl
-                if (i_spec == 2){
-                    //ordinal_type part_spec_idx = n_active_gas_species + i_part*amcd.nSpec + i_spec_tchem;
-                    //state(part_spec_idx) = 0.0;
-                    //num_conc(i_part) = 0.0;
-                    continue;
-                } if (i_spec > 2){
-                    i_spec_tchem -= 1; // bring index down by 1 so don't need empty slot for Cl in state
-                    // note that i_spec_mosaic doesnt change to ensure proper indexing with mosaic views
-                }
-                value_type MW_ispec_tchem = amcd.molecular_weights(i_spec_tchem);
-                ordinal_type part_spec_idx = n_active_gas_species + i_part*amcd.nSpec + i_spec_tchem;
-                //state(part_spec_idx) = state(part_spec_idx)*num_conc(i_part)*(1/MW_ispec_tchem)*MOL_TO_NMOL;
-                // NOTE: assume the num_conc fills to some non-negative val so this cant eval to 1/0?
-                // NOTE: also assuming all mass is in the liquid phase, add solids?
-                state(part_spec_idx) = aer_liquid(i_spec_mosaic)*(1/MOL_TO_NMOL)*(MW_ispec_tchem)*(1/num_conc(i_part)); 
-                //num_conc(i_part) = 0.0;
-            }
-            /*
-            else { // assign unused species to zero
-                ordinal_type part_spec_idx = n_active_gas_species + i_part*amcd.nSpec + i_spec_tchem;
-                state(part_spec_idx) = 0.0;
-                //num_conc(i_part) = 0.0;
-            }
-            */
+
+            // skip over species that are not modeled
+            if (i_spec == mosaic_model_data.icl_a) {i_skip += 1; continue;} 
+            if (i_spec == mosaic_model_data.imsa_a) {i_skip += 1; continue;} 
+            if (i_spec == mosaic_model_data.iaro1_a) {i_skip += 1; continue;} 
+            if (i_spec == mosaic_model_data.iaro2_a) {i_skip += 1; continue;} 
+            if (i_spec == mosaic_model_data.ialk1_a) {i_skip += 1; continue;} 
+            if (i_spec == mosaic_model_data.iole1_a) {i_skip += 1; continue;} 
+            if (i_spec == mosaic_model_data.iapi1_a) {i_skip += 1; continue;} 
+            if (i_spec == mosaic_model_data.iapi2_a) {i_skip += 1; continue;}
+            if (i_spec == mosaic_model_data.ilim1_a) {i_skip += 1; continue;}
+            if (i_spec == mosaic_model_data.ilim2_a) {i_skip += 1; continue;}
+            if (i_spec == mosaic_model_data.ico3_a) {i_skip += 1; continue;}
+            if (i_spec == mosaic_model_data.ina_a) {i_skip += 1; continue;} 
+            if (i_spec == mosaic_model_data.ica_a) {i_skip += 1; continue;} 
+            if (i_spec == mosaic_model_data.ioin_a) {i_skip += 1; continue;} 
+            
+            i_spec_tchem -= i_skip; // bring index down by # of species skipped 
+            // note that i_spec_mosaic doesnt change to ensure proper indexing with mosaic views
+
+            value_type MW_ispec_tchem = amcd.molecular_weights(i_spec_tchem);
+            ordinal_type part_spec_idx = n_active_gas_species + i_part*amcd.nSpec + i_spec_tchem;
+            //state(part_spec_idx) = state(part_spec_idx)*num_conc(i_part)*(1/MW_ispec_tchem)*MOL_TO_NMOL;
+            // NOTE: assume the num_conc fills to some non-negative val so this cant eval to 1/0?
+            // NOTE: also assuming all mass is in the liquid phase, add solids?
+            state(part_spec_idx) = aer_total(i_spec_mosaic)*(1/MOL_TO_NMOL)*(MW_ispec_tchem)*(1/num_conc(i_part)); 
+            //num_conc(i_part) = 0.0;
+
         }
     }
 
@@ -722,10 +821,10 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
                                         const aerosol_model_data_type& amcd,
                                         const MosaicModelData<DeviceType>& mosaic_model_data) {
         
-        ordinal_type highest_idx_modeled_aerspec = 3;                                    
+        ordinal_type highest_idx_modeled_semivol = 3;                                    
         for (int i_spec = 0; i_spec < mosaic_model_data.naer; i_spec++){
             ordinal_type i_spec_tchem = i_spec;
-            if (i_spec <= highest_idx_modeled_aerspec) {
+            if (i_spec <= highest_idx_modeled_semivol) {
                 // skip over Cl
                 if (i_spec == 2){
                     particle_flux(i_spec) = 0.0;

@@ -539,8 +539,8 @@ struct MultiphaseRHS_MOSAIC
                 // copy kelvin and mass transfer coefficient values for semivolatile species
                 // from thread-level particle views to integration step views
                 // see note about kel/kg view sizing
-                const ordinal_type highest_idx_modeled_aerspec = kel_batch.extent(2) - 1;
-                for (int j = 0; j <= highest_idx_modeled_aerspec; j++){  // loop up to inh4_a  = 3
+                const ordinal_type highest_idx_modeled_semivolgasspec = kel_batch.extent(2) - 1;
+                for (int j = 0; j <= highest_idx_modeled_semivolgasspec; j++){  // loop up to inh3_g  = 3
                     kel_isys_ipart(j) = kel(j);
                     kg_isys_ipart(j) = kg(j);
                 }

@@ -2830,3 +2830,4 @@ reactions:
 notes:
 - SF 12/15/26 Add NH3 as gas species; order SULF, HNO3, NH4 first (treated as condensible species)
 - SF 12/16/26 Set photolysis rates to those used for the CAMP CB05-SIMPOL test case (changes some rates from being at fixed at 1e-4)
+- SF 12/16/26 Also removed CMAQ_OH_HNO3 Arrhenius and Troe reactions since those arent in the CAMP test case config

@@ -322,6 +322,8 @@ void TChem::Driver::createDeviceWorkViewsImpl() {
   _n_particles_track_device =
       ordinal_type_1d_view_device("n_particles_track_device", _nBatch);
 
+  _return_flag = ordinal_type_0d_view_device("return_flag");
+
   const ordinal_type n_active_gas_species = _kmcd_host.nSpec - _kmcd_host.nConstSpec;
   const ordinal_type n_condensible_gas_species = RHSType::getNumberCondensibleGases(_amcd_device); // note AMCD has to know the condensible species, must be specfied at ingest and amcd setup
   // Preconditioner-related views
@@ -690,19 +692,16 @@ void TChem::Driver::doTimestepImpl(const double del_t){
   Kokkos::deep_copy(_number_conc_device, _number_concentration);
   udata.aero_num_conc = _number_conc_device;
   udata.system_size = number_of_equations;
+  udata.n_particles_track = _n_particles_track_device;
+
+  // RHS model data
   udata.kmcd = _kmcd_device;
   udata.amcd = _amcd_device;
-  udata.n_particles_track = _n_particles_track_device;
-  udata.Jgg = _Jgg_device;
-  udata.Jgp = _Jgp_device;
-  udata.Jpg = _Jpg_device;
-  udata.Jpp = _Jpp_device;
-  udata.D = _D_device;
-  udata.S = _S_device;
-  udata.W = _W_device;
+  udata.mosaic_model_data = _mosaic_model_data.get();
+  udata.return_flag = _return_flag;
+
   // NOTE if Driver templated on RHS, might be able to abstract away mosaic specific
   // views and instead just pass udata.rhs_data 
-  udata.mosaic_model_data = _mosaic_model_data.get();
   udata.mosaic_kel = _mosaic_kel;
   udata.mosaic_kg = _mosaic_kg;
   udata.mosaic_aH2O_a = _mosaic_aH2O_a;
@@ -710,6 +709,15 @@ void TChem::Driver::doTimestepImpl(const double del_t){
   udata.mosaic_Keq_gl = _mosaic_Keq_gl;
   udata.mosaic_log_gamZ = _mosaic_log_gamZ; 
   udata.mosaic_XT_monitor = _mosaic_XT_monitor; 
+
+  // preconditioning views
+  udata.Jgg = _Jgg_device;
+  udata.Jgp = _Jgp_device;
+  udata.Jpg = _Jpg_device;
+  udata.Jpp = _Jpp_device;
+  udata.D = _D_device;
+  udata.S = _S_device;
+  udata.W = _W_device;
 
   // Create the SUNDIALS context
   sundials::Context sunctx;
@@ -903,7 +911,14 @@ void TChem::Driver::doTimestepImpl(const double del_t){
   sunrealtype t = T0;
   retval = CVode(cvode_mem, SUN_RCONST(del_t), y, &t, CV_NORMAL);
   exec_space_instance.fence();
-  check_flag(retval, "CVode");
+  ordinal_type cvode_return_flag = check_flag(retval, "CVode");
+  if (cvode_return_flag == 1) {
+    char* flagname = CVodeGetReturnFlagName(retval);
+    fprintf(stderr, 
+      "CVode failed with flag %d (%s) at t = %g (del_t = %g)\n", 
+      retval, flagname, t, del_t);
+    exit(cvode_return_flag);
+  }
 
   sundials::kokkos::CopyFromDevice(y);
   Kokkos::fence();

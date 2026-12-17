@@ -27,19 +27,24 @@ Sandia National Laboratories, New Mexico/Livermore, NM/CA, USA
 #include <TChem_Util.hpp>
 
 namespace TChem {
+
 struct Driver {
+
 public:
-   using real_type_1d_view_host = TChem::real_type_1d_view_host;
-   using real_type_2d_view_host = TChem::real_type_2d_view_host;
-   using real_type_1d_view_device = TChem::real_type_1d_view;
-   using real_type_2d_view_device = TChem::real_type_2d_view;
-   using real_type_3d_view_device = TChem::real_type_3d_view;
-   using real_type_4d_view_device = TChem::real_type_4d_view;
-   using ordinal_type_1d_view_host = TChem::ordinal_type_1d_view_host;
-   using ordinal_type_1d_view_device = TChem::ordinal_type_1d_view;
-   using host_exec_space = Kokkos::DefaultHostExecutionSpace;
-   using host_device_type = typename Tines::UseThisDevice<TChem::host_exec_space>::type;
-   using device_type = typename Tines::UseThisDevice<exec_space>::type;
+
+   using real_type_1d_view_host        = TChem::real_type_1d_view_host;
+   using real_type_2d_view_host        = TChem::real_type_2d_view_host;
+   using real_type_1d_view_device      = TChem::real_type_1d_view;
+   using real_type_2d_view_device      = TChem::real_type_2d_view;
+   using real_type_3d_view_device      = TChem::real_type_3d_view;
+   using real_type_4d_view_device      = TChem::real_type_4d_view;
+   using ordinal_type_1d_view_host     = TChem::ordinal_type_1d_view_host;
+   using ordinal_type_0d_view_device   = TChem::ordinal_type_0d_view;
+   using ordinal_type_1d_view_device   = TChem::ordinal_type_1d_view;
+
+   using host_exec_space   = Kokkos::DefaultHostExecutionSpace;
+   using host_device_type  = typename Tines::UseThisDevice<TChem::host_exec_space>::type;
+   using device_type       = typename Tines::UseThisDevice<exec_space>::type;
 
    // Input files
    std::string _chem_file, _aero_file;
@@ -114,6 +119,9 @@ public:
    real_type_2d_view_device _mosaic_Keq_gl; // Equil const for gas-liquid reactions
    real_type_3d_view_device _mosaic_log_gamZ; // logarithm of electrolyte activity coeffs
    real_type_2d_view_device _mosaic_XT_monitor; // sulfate ratio per system/particle (require regime (sulfate poor/rich) remains constant throughout integration step)
+   
+   ordinal_type_0d_view_device _return_flag;
+
    void createDeviceWorkViews();
    template <typename RHSType> void createDeviceWorkViewsImpl();
 

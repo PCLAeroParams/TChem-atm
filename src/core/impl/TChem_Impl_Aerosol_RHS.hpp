@@ -46,6 +46,7 @@ struct MultiphaseRHS_SIMPOL
   using value_type_2d_view_type = Tines::value_type_2d_view<value_type,device_type>;
   using real_type_1d_view_type = Tines::value_type_1d_view<real_type,device_type>;
   using real_type_2d_view_type = Tines::value_type_2d_view<real_type,device_type>;
+  using ordinal_type_0d_view_type = Tines::value_type_0d_view<ordinal_type, device_type>;
   using ordinal_type_1d_view_type = Tines::value_type_1d_view<ordinal_type,device_type>;
   using const_real_type_1d_view_type = Tines::value_type_1d_view<const real_type,device_type>;
   using aerosol_model_data_type= AerosolModel_ConstData<device_type>;
@@ -59,12 +60,13 @@ struct MultiphaseRHS_SIMPOL
   struct data_type { 
     kinetic_model_data_type kmcd;
     aerosol_model_data_type amcd;
+    ordinal_type_0d_view_type return_flag; // (0=normal, 1=recov. fail, -1=unrecov. fail)
     step_data_type step_data; // TODO could potentially add [[no_unique_address]] to set size to 0 bytes?
   };
 
   template <typename UserDataType>
   static data_type getData(const UserDataType& udata) {
-    return data_type{udata.kmcd, udata.amcd, step_data_type{}};
+    return data_type{udata.kmcd, udata.amcd, udata.return_flag, step_data_type{}};
   }
 
   // Setup work for the RHS held fixed over each integration step (called at start

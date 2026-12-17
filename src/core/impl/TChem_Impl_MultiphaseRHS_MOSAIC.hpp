@@ -21,6 +21,7 @@ struct MultiphaseRHS_MOSAIC
     using real_type_1d_view_type = Tines::value_type_1d_view<real_type,device_type>;
     using real_type_2d_view_type = Tines::value_type_2d_view<real_type,device_type>;
     using real_type_3d_view_type = Tines::value_type_3d_view<real_type,device_type>;
+    using ordinal_type_0d_view_type = Tines::value_type_0d_view<ordinal_type, device_type>;
     using aerosol_model_data_type = AerosolModel_ConstData<device_type>;
     using kinetic_model_data_type = KineticModelNCAR_ConstData<device_type>;
 
@@ -50,6 +51,7 @@ struct MultiphaseRHS_MOSAIC
         kinetic_model_data_type kmcd;
         aerosol_model_data_type amcd;
         MosaicModelData<device_type> mosaic_model_data;
+        ordinal_type_0d_view_type return_flag; // (0=normal, 1=recov. fail, -1=unrecov. fail)
         step_data_type step_data;
     };
     
@@ -60,6 +62,7 @@ struct MultiphaseRHS_MOSAIC
     static data_type getData(const UserDataType& udata) {
         return data_type{
             udata.kmcd, udata.amcd, *udata.mosaic_model_data, // dereference pointer in host memory (fine since getData run on host)
+            udata.return_flag,
             step_data_type{udata.mosaic_kel, udata.mosaic_kg, udata.mosaic_aH2O_a,
                             udata.mosaic_Keq_ll, udata.mosaic_Keq_gl, 
                             udata.mosaic_log_gamZ, udata.mosaic_XT_monitor}
@@ -676,7 +679,6 @@ struct MultiphaseRHS_MOSAIC
         member.team_barrier();
 
         ordinal_type n_active_gas_species = getNumberActiveGases(rhs_data.kmcd);
-
         Kokkos::parallel_for(Kokkos::TeamVectorRange(member, n_particles_rhs),
         [&](const ordinal_type& i_part) {
             
@@ -704,6 +706,7 @@ struct MultiphaseRHS_MOSAIC
                                         rhs_data.kmcd,
                                         rhs_data.amcd,
                                         rhs_data.mosaic_model_data,
+                                        rhs_data.return_flag,
                                         kel_isys_ipart, 
                                         kg_isys_ipart,
                                         Keq_ll_isys, 
@@ -845,7 +848,7 @@ struct MultiphaseRHS_MOSAIC
                 member, i_part, t, p, number_conc, state,
                 particle_tendency, gas_tendency_contrib, // omega for particles, gas 
                 gas_mosaic, particle_work, n_active_gas_species,
-                rhs_data.kmcd, rhs_data.amcd, rhs_data.mosaic_model_data, // model data
+                rhs_data.kmcd, rhs_data.amcd, rhs_data.mosaic_model_data, rhs_data.return_flag, // model data
                 kel_isys_ipart, kg_isys_ipart, Keq_ll_isys, Keq_gl_isys, log_gamZ_isys, // work views
                 aH2O_a_isys_ipart, XT_monitor_isys_ipart); // scalars
         });

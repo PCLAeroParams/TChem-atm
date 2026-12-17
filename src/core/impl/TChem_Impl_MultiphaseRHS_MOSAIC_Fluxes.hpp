@@ -24,6 +24,7 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
     using real_type = scalar_type;
     using real_type_1d_view_type = Tines::value_type_1d_view<real_type,device_type>;
     using real_type_2d_view_type = Tines::value_type_2d_view<real_type,device_type>;
+    using ordinal_type_0d_view_type = Tines::value_type_0d_view<ordinal_type, device_type>;
     using aerosol_model_data_type = AerosolModel_ConstData<device_type>;
     using kinetic_model_data_type = KineticModelNCAR_ConstData<device_type>;
 
@@ -70,6 +71,7 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
                     const kinetic_model_data_type& kmcd,
                     const aerosol_model_data_type& amcd,
                     const MosaicModelData<DeviceType>& mosaic_model_data,
+                    const ordinal_type_0d_view_type& return_flag,
                     const real_type_1d_view_type& kel,
                     const real_type_1d_view_type& kg,
                     const real_type_1d_view_type& Keq_ll,
@@ -122,7 +124,8 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
             particle_flux,
             mosaic_model_data, kel, kg, Keq_ll, Keq_gl, log_gamZ, // rhs_data views
             aH2O_a, XT, // rhs_data scalars
-            w_ptr // pass w_ptr on and carve up views inside?
+            w_ptr, // pass w_ptr on and carve up views inside?
+            return_flag
         ); 
 
         // convert flux units MOSAIC -> TChem 
@@ -185,6 +188,7 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
                     const kinetic_model_data_type& kmcd,
                     const aerosol_model_data_type& amcd,
                     const MosaicModelData<DeviceType>& mosaic_model_data,
+                    const ordinal_type_0d_view_type& return_flag,
                     const real_type_1d_view_type& kel,
                     const real_type_1d_view_type& kg,
                     const real_type_1d_view_type& Keq_ll,
@@ -237,7 +241,8 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
             particle_flux,
             mosaic_model_data, kel, kg, Keq_ll, Keq_gl, log_gamZ, // rhs_data views
             aH2O_a, XT, // rhs_data scalars
-            w_ptr // pass w_ptr on and carve up views inside?
+            w_ptr, // pass w_ptr on and carve up views inside?
+            return_flag
         ); 
 
         // convert flux units MOSAIC -> TChem 
@@ -285,21 +290,22 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
     template<typename MemberType>
     KOKKOS_INLINE_FUNCTION static
     void compute_net_transfer_rate(const MemberType& member,
-                                    const ordinal_type i_part,
-                                    const real_type_1d_view_type& gas,
-                                    const real_type_1d_view_type& aer_liquid,
-                                    const real_type_1d_view_type& aer_solid, // probably just dummy if no solid phase
-                                    const real_type_1d_view_type& gas_flux,
-                                    const real_type_1d_view_type& particle_flux,
-                                    const MosaicModelData<DeviceType>& mosaic_model_data,
-                                    const real_type_1d_view_type& kel,
-                                    const real_type_1d_view_type& kg,
-                                    const real_type_1d_view_type& Keq_ll,
-                                    const real_type_1d_view_type& Keq_gl,
-                                    const real_type_2d_view_type& log_gamZ,
-                                    real_type& aH2O_a,
-                                    real_type& XT,
-                                    real_type* w_ptr){
+                                   const ordinal_type i_part,
+                                   const real_type_1d_view_type& gas,
+                                   const real_type_1d_view_type& aer_liquid,
+                                   const real_type_1d_view_type& aer_solid, // probably just dummy if no solid phase
+                                   const real_type_1d_view_type& gas_flux,
+                                   const real_type_1d_view_type& particle_flux,
+                                   const MosaicModelData<DeviceType>& mosaic_model_data,
+                                   const real_type_1d_view_type& kel,
+                                   const real_type_1d_view_type& kg,
+                                   const real_type_1d_view_type& Keq_ll,
+                                   const real_type_1d_view_type& Keq_gl,
+                                   const real_type_2d_view_type& log_gamZ,
+                                   real_type& aH2O_a,
+                                   real_type& XT,
+                                   real_type* w_ptr, 
+                                   const ordinal_type_0d_view_type& return_flag) {
             
             // Wet fluxes (ignore dry)
 
@@ -407,17 +413,23 @@ struct MultiphaseRHS_MOSAIC_Fluxes {
 
             // compute activities uses a threshold of 2.0 while ions_to_electrolytes uses 1.9999
             if ((XT > XT_threshold) && (XT < 2.0)) {
-                Kokkos::abort("Inconsistent definition of sulfate ratio (1.9999 < XT < 2.0)");
+                Kokkos::printf("[compute_net_transfer_rate] WARNING: XT inconsistently defined (1.9999 < XT < 2.0)\n");
+                //Kokkos::abort("Inconsistent definition of sulfate ratio (1.9999 < XT < 2.0)");
+                Kokkos::atomic_store(&return_flag(), 1);
             }
 
             if ((XT < XT_threshold) && (XT >= 0.0)) { // sulfate rich (acidity caused by excess H2S04)
                 if ((input_XT >= XT_threshold) || (input_XT < 0.0)) { // if was poor now rich
-                    Kokkos::abort("Sulfate regime switched from sulfate poor to sulfate rich");
+                    Kokkos::printf("[compute_net_transfer_rate] WARNING: Sulfate regime switched from sulfate poor to sulfate rich\n");
+                    //Kokkos::abort("Sulfate regime switched from sulfate poor to sulfate rich");
+                    Kokkos::atomic_store(&return_flag(), 1);
                 }
-            } 
+            }
             else { // sulfate poor (XT >= XT_threshold or < 0.0), acidity caused by HNO3 (or HCl if it were modeled)
                 if ((input_XT < XT_threshold) && (input_XT >= 0.0)) { // if was rich now poor
-                    Kokkos::abort("Sulfate regime switched from sulfate rich to sulfate poor");
+                    Kokkos::printf("[compute_net_transfer_rate] WARNING: Sulfate regime switched from sulfate rich to sulfate poor\n");
+                    //Kokkos::abort("Sulfate regime switched from sulfate rich to sulfate poor");
+                    Kokkos::atomic_store(&return_flag(), 1);
                 }
             }
             

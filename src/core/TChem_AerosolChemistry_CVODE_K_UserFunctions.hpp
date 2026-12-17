@@ -47,15 +47,16 @@ namespace Impl { template <typename DeviceType> struct MosaicModelData; }
 // data structures (e.g., mosaic model data, mosaic integration step views, etc.)
 struct UserData
 {
-  using host_device_type = typename Tines::UseThisDevice<host_exec_space>::type;
-  using device_type      = typename Tines::UseThisDevice<exec_space>::type;
 
-  using real_type_1d_view_type = Tines::value_type_1d_view<real_type,device_type>;
-  using real_type_2d_view_type = Tines::value_type_2d_view<real_type,device_type>;
-  using real_type_3d_view_type = Tines::value_type_3d_view<real_type,device_type>;
-  using real_type_4d_view_type = Tines::value_type_4d_view<real_type,device_type>;
-  using ordinal_type_1d_view_type = Tines::value_type_1d_view<ordinal_type,device_type>;
-  using policy_type = typename UseThisTeamPolicy<exec_space>::type;
+  using host_device_type          = typename Tines::UseThisDevice<host_exec_space>::type;
+  using device_type               = typename Tines::UseThisDevice<exec_space>::type;
+  using real_type_1d_view_type    = Tines::value_type_1d_view<real_type, device_type>;
+  using real_type_2d_view_type    = Tines::value_type_2d_view<real_type, device_type>;
+  using real_type_3d_view_type    = Tines::value_type_3d_view<real_type, device_type>;
+  using real_type_4d_view_type    = Tines::value_type_4d_view<real_type, device_type>;
+  using ordinal_type_0d_view_type = Tines::value_type_0d_view<ordinal_type, device_type>;
+  using ordinal_type_1d_view_type = Tines::value_type_1d_view<ordinal_type, device_type>;
+  using policy_type               = typename UseThisTeamPolicy<exec_space>::type;
 
   // TODO consider sizing these both to -1 to ensure attribs get set before integration?
   int n_systems  = 100; // number of independent chemical systems (e.g., grid cells, box models)
@@ -85,6 +86,7 @@ struct UserData
   TChem::KineticModelNCAR_ConstData<device_type> kmcd;
   TChem::AerosolModel_ConstData<device_type> amcd;
   TChem::Impl::MosaicModelData<device_type>* mosaic_model_data = nullptr;
+  ordinal_type_0d_view_type return_flag; // RHS flag for return type to CVODE (0=normal, 1=recoverable failure, -1=unrecoverable failure)
 
   // Integration step data (currently only MOSAIC)
   real_type_3d_view_type mosaic_kel;         // dim(n_systems, n_particles, n_condensible_gases)
@@ -798,6 +800,10 @@ int AerosolChemistry_CVODE_K::f(sunrealtype t, N_Vector y, N_Vector ydot, void* 
 
   const auto n_particles_track = udata->n_particles_track;
 
+  // set the default return value and copy to device view
+  ordinal_type host_return_flag = 0;
+  Kokkos::deep_copy(rhs_data.return_flag, host_return_flag);
+
   TChemAerosolChemistryRHS<RHSType> rhs_tchem(rhs, vals, aero_num_conc,
      const_tracers, temperature, pressure, rhs_data, n_particles_track);
 
@@ -810,7 +816,10 @@ int AerosolChemistry_CVODE_K::f(sunrealtype t, N_Vector y, N_Vector ydot, void* 
   udata->team_size_max_rhs = policy.team_size_max(
     rhs_tchem, Kokkos::ParallelForTag());
 
- return 0;
+  // pull return flag value from device for return to CVODE  
+  Kokkos::deep_copy(host_return_flag, rhs_data.return_flag);
+
+ return host_return_flag;
 }
 
 template <typename RHSType>
@@ -852,6 +861,11 @@ int AerosolChemistry_CVODE_K::schur_psetup(sunrealtype t, N_Vector y, N_Vector f
 
   using rhs_data_type = typename RHSType::data_type;
   rhs_data_type rhs_data = RHSType::getData(*udata);
+
+  // set the default return value and copy to device view
+  ordinal_type host_return_flag = 0;
+  Kokkos::deep_copy(rhs_data.return_flag, host_return_flag);
+
   SchurPrecon<RHSType> preconditioner(rhs, vals, aero_num_conc, const_tracers, temperature, 
     pressure, rhs_data, n_particles_track, Jgg, Jgp, Jpg, Jpp, D, S, W, gamma);
 
@@ -898,11 +912,13 @@ int AerosolChemistry_CVODE_K::schur_psetup(sunrealtype t, N_Vector y, N_Vector f
   });
   Kokkos::fence();
   Kokkos::Profiling::popRegion();
-  
-
   N_VDestroy(ewt_nvec);
-  return 0;
 
+  // pull return flag value from device for return to CVODE  
+  Kokkos::deep_copy(host_return_flag, rhs_data.return_flag);
+
+  return host_return_flag;
+  
 }
 
 template <typename RHSType>

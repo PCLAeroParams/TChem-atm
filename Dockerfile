@@ -1,13 +1,5 @@
 FROM ubuntu:22.04
 
-ARG BUILD_TYPE=RELEASE
-ARG SACADO=ON
-ARG COVERAGE=OFF
-ARG PARALLEL_JOBS=2
-RUN echo "BUILD TYPE:" ${BUILD_TYPE}
-RUN echo "SACADO:" ${SACADO}
-RUN echo "COVERAGE:" ${COVERAGE}
-
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         autoconf \
@@ -27,7 +19,11 @@ RUN apt-get update \
 
 RUN pip install numpy h5py
 
-COPY . /tchem_dir/
+ARG BUILD_TYPE=RELEASE
+ARG PARALLEL_JOBS=2
+RUN echo "BUILD TYPE:" ${BUILD_TYPE}
+
+COPY external /tchem_dir/external
 
 RUN cmake -S /tchem_dir/external/Tines/ext/kokkos -B /build/kokkos_build \
           -DCMAKE_INSTALL_PREFIX="/install/kokkos_install" \
@@ -41,7 +37,8 @@ RUN cmake -S /tchem_dir/external/Tines/ext/kokkos -B /build/kokkos_build \
           -DKokkos_ENABLE_CUDA_LAMBDA=OFF
 WORKDIR /build/kokkos_build/
 RUN make -j${PARALLEL_JOBS} \
-    && make install
+    && make install \
+    && rm -rf /build/kokkos_build
 
 RUN cmake -S /tchem_dir/external/kokkos-kernels -B /build/kokkoskernels_build \
           -DCMAKE_INSTALL_PREFIX="/install/kokkoskernels_install" \
@@ -58,14 +55,16 @@ RUN cmake -S /tchem_dir/external/kokkos-kernels -B /build/kokkoskernels_build \
           -DKokkos_ROOT=/install/kokkos_install
 WORKDIR /build/kokkoskernels_build
 RUN make -j${PARALLEL_JOBS} \
-    && make install
+    && make install \
+    && rm -rf /build/kokkoskernels_build
 
 RUN cmake -S /tchem_dir/external/Tines/ext/gtest -B /build/gtest_build \
           -DCMAKE_INSTALL_PREFIX="/install/gtest_install" \
           -DCMAKE_CXX_COMPILER=g++
 WORKDIR /build/gtest_build
 RUN make -j${PARALLEL_JOBS} \
-    && make install
+    && make install \
+    && rm -rf /build/gtest_build
 
 RUN cmake -S /tchem_dir/external/Tines/ext/yaml -B /build//yaml_build \
           -DCMAKE_INSTALL_PREFIX="/install/yaml_install" \
@@ -76,7 +75,8 @@ RUN cmake -S /tchem_dir/external/Tines/ext/yaml -B /build//yaml_build \
           -DCMAKE_BUILD_TYPE=RELEASE
 WORKDIR /build/yaml_build
 RUN make -j${PARALLEL_JOBS} \
-    && make install
+    && make install \
+    && rm -rf /build/yaml_build
 
 RUN cmake -S /tchem_dir/external/Skywalker -B /build/skywalker_build \
           -DCMAKE_INSTALL_PREFIX="/install/skywalker_install" \
@@ -87,7 +87,8 @@ RUN cmake -S /tchem_dir/external/Skywalker -B /build/skywalker_build \
 WORKDIR /build/skywalker_build
 
 RUN make -j${PARALLEL_JOBS} \
-    && make install
+    && make install \
+    && rm -rf /build/skywalker_build
 RUN cmake -S /tchem_dir/external/Sundials -B /build/sundials_build \
           -DCMAKE_INSTALL_PREFIX="/install/sundials_install" \
           -DCMAKE_CXX_COMPILER=g++ \
@@ -103,7 +104,8 @@ RUN cmake -S /tchem_dir/external/Sundials -B /build/sundials_build \
           -DCMAKE_BUILD_TYPE=RELEASE
 WORKDIR /build/sundials_build
 RUN make -j${PARALLEL_JOBS} \
-    && make install
+    && make install \
+    && rm -rf /build/sundials_build
 
 RUN cmake -S /tchem_dir/external/Tines/src -B /build/tines_build \
           -DCMAKE_INSTALL_PREFIX="/install/tines_install" \
@@ -123,8 +125,15 @@ RUN cmake -S /tchem_dir/external/Tines/src -B /build/tines_build \
           -DGTEST_INSTALL_PATH=/install/gtest_install
 WORKDIR /build/tines_build
 RUN make -j${PARALLEL_JOBS} \
-    && make install
+    && make install \
+    && rm -rf /build/tines_build
 
+ARG SACADO=ON
+ARG COVERAGE=OFF
+RUN echo "SACADO:" ${SACADO}
+RUN echo "COVERAGE:" ${COVERAGE}
+
+COPY . /tchem_dir/
 
 RUN cmake -S /tchem_dir/src -B /tchem_build \
           -DCMAKE_INSTALL_PREFIX=/tchem_install \

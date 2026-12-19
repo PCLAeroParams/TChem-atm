@@ -1636,9 +1636,6 @@
     // update ASTEM call counter
     jASTEM_call = jASTEM_call + 1.0;
 
-    // (MOSAIC also sets iprint_input = mYES here. It only controls MOSAIC's
-    // diagnostic prints, which are not ported.)
-
     // compute aerosol phase state before starting integration
     // (MOSAIC's aerosol_phase_state also sets aH2O = RH_pc*0.01, the value MOSAIC_BOX gave it)
     Kokkos::parallel_for(Kokkos::TeamVectorRange(member, nbin_a), [&](const ordinal_type ibin) {

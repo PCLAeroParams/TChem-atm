@@ -47,6 +47,13 @@
     isteps_SOA = 0.0;
 
     for (ordinal_type iv = mosaic.iaro1_g; iv < mosaic.ngas_volatile; ++iv) {
+      // every thread adds the particles in MOSAIC's order, starting from gas(iv)
+      real_type total = gas(iv);
+      for (ordinal_type ibin = 0; ibin < nbin_a; ++ibin) {
+        total = total + aer_total(ibin, iv);
+      }
+      Kokkos::single(Kokkos::PerTeam(member), [&]() {
+        total_species(iv) = total;
       // total_species(iv) = gas(iv) plus the sum of aer(iv,jtotal,ibin) over particles
       real_type sum_aer = 0.0;
       Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
@@ -93,6 +100,14 @@
       for (ordinal_type iv = mosaic.iaro1_g; iv < mosaic.ngas_volatile; ++iv) { // do 20
         real_type sum1 = 0.0, sum2 = 0.0;
 
+        // every thread adds the particles in MOSAIC's order, so every thread gets MOSAIC's sums
+        for (ordinal_type ibin = 0; ibin < nbin_a; ++ibin) { // do 21
+          if (static_cast<ordinal_type>(jaerosolstate(ibin)) == mosaic.no_aerosol) continue; // goto 21
+          sum1 = sum1 + aer_total(ibin, iv)/
+                 (1.0 + dtmax*kg(ibin, iv)*Heff(ibin, iv)*integrate_total(ibin, iv));
+          sum2 = sum2 + kg(ibin, iv)*integrate_total(ibin, iv)/
+                 (1.0 + dtmax*kg(ibin, iv)*Heff(ibin, iv)*integrate_total(ibin, iv));
+        }
         Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
           [&](const ordinal_type ibin, real_type& sum) { // do 21
             if (static_cast<ordinal_type>(jaerosolstate(ibin)) == mosaic.no_aerosol) return; // goto 21
@@ -219,6 +234,8 @@
   //--------------------------------------------------------------------
   // part of ASTEM: computes max time step for the soa integration
   //
+  // Every thread of the team calls this routine. Every thread adds the particles
+  // in MOSAIC's order, so every thread gets MOSAIC's sum.
   // Every thread of the team calls this routine. The loop over particles
   // (ibin) is a team reduction, whose result every thread receives.
   template<typename MemberType>
@@ -232,7 +249,6 @@
                        const real_type_2d_view_type& integrate_total,  // (nbin_a, ngas_volatile)
                        real_type& dtmax) {
 
-    // local variables
     real_type h_gas, h_gas_i, h_sub_max, sum_kg_phi;
 
     h_sub_max = dtchem/6.0; // sec
@@ -247,6 +263,11 @@
     for (ordinal_type iv = mosaic.iaro1_g; iv < mosaic.ngas_volatile; ++iv) { // do 6
       h_gas_i = 1.e16;
       sum_kg_phi = 0.0;
+      for (ordinal_type ibin = 0; ibin < nbin_a; ++ibin) {
+        if (integrate_total(ibin, iv) == 1.0) { // mYES
+          sum_kg_phi = sum_kg_phi + ats<real_type>::abs(phi_volatile_l(ibin, iv))*kg(ibin, iv);
+        }
+      }
       Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
         [&](const ordinal_type ibin, real_type& sum) {
           if (integrate_total(ibin, iv) == 1.0) { // mYES

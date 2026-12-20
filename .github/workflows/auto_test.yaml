@@ -40,13 +40,17 @@ jobs:
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@v3
 
+    # One cache entry per build type, shared by Sacado ON and OFF: the
+    # Dockerfile declares SACADO and COVERAGE below the library builds, so
+    # both jobs build the same library layers. Add a matrix value to the key
+    # only if it changes a layer above `COPY . /tchem_dir/`.
     - name: Cache Docker layers
       uses: actions/cache@v4
       with:
         path:  /tmp/.buildx-cache
-        key: ${{ runner.os }}-buildx-${{ matrix.build-type }}-${{ matrix.sacado-on }}-${{ hashFiles('Dockerfile', 'external/**') }}
+        key: ${{ runner.os }}-buildx-${{ matrix.build-type }}-${{ hashFiles('Dockerfile', 'external/**') }}
         restore-keys: |
-          ${{ runner.os }}-buildx-${{ matrix.build-type }}-${{ matrix.sacado-on }}-
+          ${{ runner.os }}-buildx-${{ matrix.build-type }}-
           ${{ runner.os }}-buildx-
 
     - name: Free up disk space

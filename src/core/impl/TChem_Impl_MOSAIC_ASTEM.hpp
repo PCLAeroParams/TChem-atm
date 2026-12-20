@@ -1389,6 +1389,16 @@
       sumkg_hno3  = sumkg_hno3  + kg(ibin, mosaic.ihno3_g);
       sumkg_hcl   = sumkg_hcl   + kg(ibin, mosaic.ihcl_g);
     }
+    Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
+      [&](const ordinal_type ibin, real_type& sum) { sum = sum + kg(ibin, mosaic.ih2so4_g); }, sumkg_h2so4);
+    Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
+      [&](const ordinal_type ibin, real_type& sum) { sum = sum + kg(ibin, mosaic.imsa_g); }, sumkg_msa);
+    Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
+      [&](const ordinal_type ibin, real_type& sum) { sum = sum + kg(ibin, mosaic.inh3_g); }, sumkg_nh3);
+    Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
+      [&](const ordinal_type ibin, real_type& sum) { sum = sum + kg(ibin, mosaic.ihno3_g); }, sumkg_hno3);
+    Kokkos::parallel_reduce(Kokkos::TeamVectorRange(member, nbin_a),
+      [&](const ordinal_type ibin, real_type& sum) { sum = sum + kg(ibin, mosaic.ihcl_g); }, sumkg_hcl);
 
     // integrate h2so4 and msa condensation analytically, and
     // compute max allowable nh3, hno3, and hcl condensation
@@ -1633,9 +1643,6 @@
 
     // update ASTEM call counter
     jASTEM_call = jASTEM_call + 1.0;
-
-    // (MOSAIC also sets iprint_input = mYES here. It only controls MOSAIC's
-    // diagnostic prints, which are not ported.)
 
     // compute aerosol phase state before starting integration
     // (MOSAIC's aerosol_phase_state also sets aH2O = RH_pc*0.01, the value MOSAIC_BOX gave it)
